@@ -61,12 +61,6 @@ npm run pack:msix      # package Microsoft Store (.msixupload)
 | Lancer le timer du Vault | `Alt+Shift+V` |
 | Étape suivante de la route | `Alt+Shift+N` |
 
-## 🧩 Écosystème
-
-- **Site ATERRE** : [creazi3l.com/sc-atterre](https://creazi3l.com/sc-atterre) ;
-- **Plugin WordPress « ATERRE – App Bridge »** (inclus dans `wordpress/`) : alimente l'app (calage du Hangar, code de parrainage, modules, routes) ;
-- **Plugin WordPress « ATERRE – Compagnon (présentation) »** : bloc de présentation + boutons de téléchargement pour ton site.
-
 ## 🛠️ Stack
 
 [Tauri v2](https://v2.tauri.app/) (Rust) · TypeScript · Vite · WebView2 — ~15 Mo installé, démarrage instantané, aucune dépendance runtime.
