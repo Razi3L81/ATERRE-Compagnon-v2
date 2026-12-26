@@ -1,0 +1,197 @@
+/* HUD 2.0 — thème « Acier » (sombre et militaire, comme le logo ATERRE).
+   Les couleurs sont des variables : d'autres thèmes pourront s'ajouter sans toucher au rendu. */
+
+.hud2-root, .hud2-root .hp, .hud2-root .hw {
+  --bg: rgba(12, 15, 19, .86);
+  --bg2: rgba(22, 27, 33, .86);
+  --line: rgba(168, 180, 194, .38);
+  --line2: rgba(168, 180, 194, .16);
+  --ink: #d9e0e8;
+  --dim: #8693a2;
+  --accent: #d1232a;
+  --ok: #cfd8e2;
+  --ok-text: #9fd6a6;
+  --lv1: #e3a72f;
+  --lv2: #e5702c;
+  --lv3: #e0343a;
+  --font: Bahnschrift, 'Segoe UI', system-ui, sans-serif;
+}
+.hud2-root[data-theme='neon'] {
+  --bg: rgba(6, 10, 18, .78);
+  --bg2: rgba(10, 18, 32, .78);
+  --line: rgba(80, 220, 255, .4);
+  --line2: rgba(80, 220, 255, .15);
+  --ink: #d6f3ff;
+  --dim: #5f93a8;
+  --accent: #ff2d78;
+  --ok: #7ee7ff;
+  --ok-text: #7effc9;
+  --lv1: #ffd23e;
+  --lv2: #ff8a3e;
+  --lv3: #ff3e5e;
+}
+
+.hud2-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font);
+  color: var(--ink);
+  user-select: none;
+  z-index: 10;
+}
+.hud2-root.hidden { visibility: hidden; }
+
+/* Zones cliquables : uniquement les widgets (et panneaux d'édition), jamais l'espace vide —
+   les clics sur le reste de l'écran passent toujours vers Star Citizen. */
+.hud2-root.editing .hw-pos, .hud2-root.clicks .hw-pos, .hud2-root.mousemode .hw-pos { pointer-events: auto; }
+.hud2-root.editing .hw { cursor: move; outline: 1px dashed transparent; }
+.hud2-root.editing .hw:hover { outline-color: var(--line); }
+.hud2-root.editing .hw.selected { outline: 1px solid var(--accent); }
+
+/* bouton de réduction des panneaux d'édition */
+.hud2-panel-close { position: absolute; top: 4px; right: 6px; z-index: 2; background: rgba(255,255,255,.08); color: var(--ink); border: 1px solid var(--line); font: 700 11px var(--font); padding: 2px 7px; cursor: pointer; }
+.hud2-panel-close:hover { background: rgba(255,255,255,.18); }
+
+/* panneau : coins coupés + repère rouge (langage visuel ATERRE) */
+.hp { position: relative; background: linear-gradient(180deg, var(--bg2), var(--bg)); border: 1px solid var(--line); padding: 9px 11px 10px; box-sizing: border-box;
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px); }
+.hp::before { content: ''; position: absolute; left: 0; top: 0; width: 22px; height: 2px; background: var(--accent); }
+.hp::after { content: ''; position: absolute; right: 6px; bottom: 5px; width: 10px; height: 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); opacity: .7; }
+
+.lab { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
+.hrow { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 2px 0; border-bottom: 1px solid var(--line2); font-size: 13px; }
+.hrow:last-child { border-bottom: 0; }
+.hrow b { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
+.sub { font-size: 11px; color: var(--dim); margin-top: 3px; }
+.ok { color: var(--ok-text); }
+.big { font-size: 32px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: .02em; margin-top: 3px; }
+.big.sm { font-size: 28px; }
+.big .unit { font-size: 12px; color: var(--dim); margin-left: 5px; letter-spacing: .08em; }
+.obj { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line2); font-size: 12px; line-height: 1.3; }
+.obj .lab { display: block; margin-bottom: 2px; }
+.act { font-size: 12px; color: var(--ink); }
+
+/* niveaux d'alerte */
+.lv0 { --c: var(--ok); }
+.lv1 { --c: var(--lv1); }
+.lv2 { --c: var(--lv2); }
+.lv3 { --c: var(--lv3); }
+
+/* ---------- jauge cercle ---------- */
+.hw-ring { text-align: center; }
+.hw-ring svg { width: 100%; display: block; }
+.hw-ring circle { fill: none; }
+.hw-ring .ticks { stroke: var(--line); stroke-width: 2.4; stroke-dasharray: .55 1.45; opacity: .8; }
+.hw-ring .trk { stroke: rgba(255, 255, 255, .09); stroke-width: 7; }
+.hw-ring .arc { stroke: var(--c, var(--ok)); stroke-width: 7; stroke-linecap: butt; transition: stroke-dasharray .15s linear; }
+.hw-ring .num { fill: var(--ink); font: 700 26px var(--font); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.hw-ring .unit { fill: var(--dim); font: 700 10px var(--font); text-anchor: middle; }
+.hw-ring .lab { margin-top: -6px; }
+.hw-ring.lv3 .arc { animation: hud2-blink .8s infinite; }
+
+/* ---------- jauge barre segmentée ---------- */
+.hw-bar .row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
+.hw-bar b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.hw-bar .bar, .mbar .bar { height: 9px; background: rgba(255, 255, 255, .09); position: relative; border: 1px solid var(--line2); }
+.hw-bar .bar i, .mbar .bar i { display: block; height: 100%; background: var(--c, var(--ok)); transition: width .15s linear; box-shadow: 0 0 5px var(--c, var(--ok));
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px); mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px); }
+.hw-bar.lv3 .bar i { animation: hud2-blink .8s infinite; }
+
+/* ---------- mini ---------- */
+.hw-mini { display: flex; align-items: center; gap: 7px; background: var(--bg); border: 1px solid var(--line2); padding: 3px 9px; font-size: 13px; white-space: nowrap; }
+.hw-mini .dot { width: 7px; height: 7px; background: var(--c, var(--ok)); box-shadow: 0 0 5px var(--c, var(--ok)); }
+.hw-mini b { margin-left: auto; font-variant-numeric: tabular-nums; padding-left: 10px; }
+
+/* ---------- témoins ---------- */
+.lamps { display: grid; grid-template-columns: repeat(3, auto); gap: 5px 9px; margin-top: 6px; }
+.lamp { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--dim); }
+.lamp i { width: 9px; height: 9px; border: 1px solid var(--line); background: transparent; }
+.lamp.on { color: var(--ink); }
+.lamp.on i { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.lamp.off i { border-color: rgba(224, 52, 58, .55); }
+.lamp.warn { color: var(--lv1); }
+.lamp.warn i { background: var(--lv1); border-color: var(--lv1); box-shadow: 0 0 7px var(--lv1); }
+.lamp.crit { color: var(--lv3); }
+.lamp.crit i { background: var(--lv3); border-color: var(--lv3); box-shadow: 0 0 8px var(--lv3); animation: hud2-blink .7s infinite; }
+.lamp.alert.off { opacity: .45; }
+.lamp.alert.off i { border-color: var(--line2); }
+.lamp.alert.on { color: var(--lv2); }
+.lamp.alert.on i { background: var(--lv2); border-color: var(--lv2); box-shadow: 0 0 7px var(--lv2); }
+.lamp.na { opacity: .35; }
+
+/* ---------- boucliers ---------- */
+.hw-shield { width: 150px; text-align: center; }
+.hw-shield svg { width: 100%; display: block; }
+.hw-shield .seg { fill: none; stroke: var(--c, var(--ok)); stroke-width: 7; transition: stroke-dasharray .15s linear; }
+.hw-shield .segtrk { fill: none; stroke: rgba(255, 255, 255, .1); stroke-width: 7; }
+.hw-shield .seg.lv3 { animation: hud2-blink .8s infinite; }
+.hw-shield .ship { fill: var(--dim); opacity: .7; }
+.hw-shield .t { fill: var(--dim); font: 700 10px var(--font); text-anchor: middle; }
+.hw-shield .tot { fill: var(--ink); font: 700 15px var(--font); text-anchor: middle; }
+.hw-shield .lab { margin-top: -4px; }
+.hw-shield .na { opacity: .35; }
+
+/* ---------- quantum ---------- */
+.hw-q .hdr { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.hw-q .st { font-size: 14px; letter-spacing: .08em; color: var(--accent); }
+.hw-q.idle .st { color: var(--dim); }
+.hw-q .duo { display: flex; justify-content: space-between; margin: 5px 0 6px; }
+.hw-q .duo > div { display: flex; flex-direction: column; }
+.hw-q .eta { font-size: 17px; }
+.mbar { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; margin-top: 4px; }
+.mbar .lab { font-size: 9px; }
+
+/* ---------- hangar / vault ---------- */
+.lights { display: flex; gap: 6px; margin: 5px 0; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, .06); }
+.lights i.on { background: #34d058; border-color: #34d058; box-shadow: 0 0 8px #34d058; }
+.hbtn { pointer-events: auto; font: 700 12px var(--font); letter-spacing: .05em; color: var(--ink); background: rgba(255, 255, 255, .07); border: 1px solid var(--line); padding: 4px 8px; margin-top: 6px; cursor: pointer; width: 100%; }
+.hbtn:hover { background: rgba(255, 255, 255, .14); }
+.hbtn.big { font-size: 15px; padding: 8px; }
+.hbtn small { color: var(--dim); font-size: 10px; }
+.hw-v.open .big { color: var(--ok-text); }
+.hw-v.warn .big { color: var(--lv1); }
+
+/* ---------- guides d'aimantation (mode édition) ---------- */
+.hud2-guide { position: absolute; background: var(--accent); opacity: .8; pointer-events: none; z-index: 40; }
+.hud2-guide.v { width: 1px; top: 0; bottom: 0; }
+.hud2-guide.hz { height: 1px; left: 0; right: 0; }
+
+/* ---------- barre d'édition ---------- */
+.hud2-editbar { position: absolute; top: 0; left: 0; right: 0; z-index: 50; pointer-events: auto; display: flex; gap: 8px; align-items: center;
+  padding: 6px 10px; background: rgba(10, 13, 17, .92); border-bottom: 1px solid var(--line); font: 12px var(--font); color: var(--ink); }
+.hud2-editbar b { letter-spacing: .1em; color: var(--accent); }
+.hud2-editbar .spacer { flex: 1; }
+.hud2-editbar select, .hud2-editbar input[type='range'] { font: 12px var(--font); background: #141920; color: var(--ink); border: 1px solid var(--line); padding: 2px 4px; }
+.hud2-ebtn { font: 700 11px var(--font); letter-spacing: .04em; color: var(--ink); background: rgba(255, 255, 255, .08); border: 1px solid var(--line); padding: 3px 8px; cursor: pointer; }
+.hud2-ebtn:hover { background: rgba(255, 255, 255, .16); }
+.hud2-ebtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.hud2-ebtn.danger { color: #ff8f8f; }
+
+/* ---------- palette de l'éditeur ---------- */
+.hud2-palette { position: absolute; top: 42px; left: 0; bottom: 0; width: 250px; z-index: 45; pointer-events: auto; overflow-y: auto;
+  background: rgba(10, 13, 17, .92); border-right: 1px solid var(--line); padding: 8px; font: 12px var(--font); color: var(--ink); }
+.hud2-palette h5 { margin: 8px 0 4px; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+.hud2-pal-item { display: block; width: 100%; text-align: left; background: rgba(255, 255, 255, .05); color: var(--ink); border: 1px solid var(--line2); padding: 5px 8px; margin: 2px 0; cursor: pointer; font: 12px var(--font); }
+.hud2-pal-item:hover { background: rgba(255, 255, 255, .13); border-color: var(--line); }
+
+/* ---------- panneau de propriétés ---------- */
+.hud2-props { position: absolute; top: 42px; right: 0; bottom: 0; width: 260px; z-index: 45; pointer-events: auto; overflow-y: auto;
+  background: rgba(10, 13, 17, .92); border-left: 1px solid var(--line); padding: 10px; font: 12px var(--font); color: var(--ink); }
+.hud2-props h5 { margin-right: 40px; }
+.hud2-props .field { display: block; margin-bottom: 8px; }
+.hud2-props .field span { display: block; color: var(--dim); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 2px; }
+.hud2-props select, .hud2-props input[type='text'] { width: 100%; font: 12px var(--font); background: #141920; color: var(--ink); border: 1px solid var(--line); padding: 3px 5px; }
+.hud2-props .checks { display: flex; gap: 10px; margin: 4px 0 8px; }
+.hud2-props .checks label { display: flex; align-items: center; gap: 4px; }
+
+@keyframes hud2-blink { 50% { opacity: .25; } }
+
+/* Widget sélectionné en édition : contour vert sur le conteneur (l'outline ne se peint pas
+   de façon fiable sur le contenu une fois transformé par scale). */
+.hud2-root.editing .hw-pos.hud2-selected { outline: 2px solid #2ecc71; outline-offset: 2px; border-radius: 6px; }
+
+/* Note d'aide du panneau des propriétés. */
+.hud2-note { margin: 0 0 10px; padding: 6px 8px; font-size: 11px; line-height: 1.45; color: var(--dim); background: rgba(255,255,255,.04); border-left: 2px solid var(--accent); }

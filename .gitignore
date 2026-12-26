@@ -1,0 +1,22 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+release
+*.key
+
+# Development certificate
+devcert.pfx
+
+# Packaging Microsoft Store (MSIX)
+/msix/
+devcert.pfx
+*.msix
+*.msixupload
+
+# Artifacts divers
+store-logos/
+preview-dist/
+*.pfx
+*.msix*
+*.zip

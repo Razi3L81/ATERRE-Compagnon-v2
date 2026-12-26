@@ -1,0 +1,96 @@
+/* ATERRE – Compagnon (présentation & téléchargement) — thème « Acier » sombre militaire */
+
+.aterre-cp {
+    --aterre-bg: rgba(12, 15, 19, .92);
+    --aterre-bg2: rgba(22, 27, 33, .92);
+    --aterre-line: rgba(168, 180, 194, .38);
+    --aterre-line2: rgba(168, 180, 194, .16);
+    --aterre-ink: #d9e0e8;
+    --aterre-dim: #8693a2;
+    --aterre-accent: #d1232a;
+    --aterre-ok: #9fd6a6;
+    font-family: Bahnschrift, 'Segoe UI', system-ui, sans-serif;
+    color: var(--aterre-ink);
+    background: linear-gradient(160deg, var(--aterre-bg2), var(--aterre-bg));
+    border: 1px solid var(--aterre-line);
+    border-top: 3px solid var(--aterre-accent);
+    border-radius: 10px;
+    padding: 22px 24px;
+    max-width: 720px;
+    margin: 18px auto;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+}
+
+.aterre-cp-head { display: flex; align-items: center; gap: 16px; }
+
+.aterre-cp-logo {
+    width: 72px; height: 72px; flex: 0 0 72px;
+    object-fit: contain; border-radius: 12px;
+    border: 1px solid var(--aterre-line2); background: rgba(255, 255, 255, .04);
+}
+
+.aterre-cp-monogram {
+    display: flex; align-items: center; justify-content: center;
+    font: 700 34px/1 Bahnschrift, 'Segoe UI', sans-serif;
+    color: var(--aterre-ink);
+    letter-spacing: .02em;
+    position: relative;
+}
+.aterre-cp-monogram::after {
+    content: ''; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    width: 26px; height: 3px; background: var(--aterre-accent);
+}
+
+.aterre-cp-title {
+    margin: 0; font-size: 26px; line-height: 1.1; letter-spacing: .02em; text-transform: uppercase;
+}
+.aterre-cp-sub { margin: 4px 0 0; color: var(--aterre-dim); font-size: 13px; letter-spacing: .06em; }
+
+.aterre-cp-texte { margin-top: 14px; font-size: 14.5px; line-height: 1.65; color: var(--aterre-ink); }
+.aterre-cp-texte p { margin: 0 0 10px; }
+.aterre-cp-texte strong { color: #fff; }
+
+.aterre-cp-btns {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px;
+}
+
+.aterre-cp-btn {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 9px 16px 9px 13px;
+    background: rgba(255, 255, 255, .05);
+    border: 1px solid var(--aterre-line);
+    border-radius: 8px;
+    color: var(--aterre-ink);
+    text-decoration: none;
+    transition: background .15s, border-color .15s, transform .15s;
+}
+.aterre-cp-btn:hover, .aterre-cp-btn:focus {
+    background: rgba(255, 255, 255, .1);
+    border-color: var(--aterre-ink);
+    color: #fff;
+    text-decoration: none;
+    transform: translateY(-1px);
+}
+.aterre-cp-btn.is-primary {
+    background: var(--aterre-accent);
+    border-color: transparent;
+    color: #fff;
+}
+.aterre-cp-btn.is-primary:hover, .aterre-cp-btn.is-primary:focus {
+    background: #e8454c;
+    color: #fff;
+}
+
+.aterre-cp-ico { display: inline-flex; width: 26px; height: 26px; flex: 0 0 26px; }
+.aterre-cp-ico svg { width: 100%; height: 100%; }
+
+.aterre-cp-txt { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.aterre-cp-txt b { font-size: 14px; }
+.aterre-cp-txt small { color: rgba(255, 255, 255, .72); font-size: 11px; letter-spacing: .05em; }
+
+.aterre-cp-note { margin: 12px 0 0; color: var(--aterre-dim); font-size: 12px; letter-spacing: .04em; }
+
+@media (max-width: 480px) {
+    .aterre-cp { padding: 16px; }
+    .aterre-cp-btn { width: 100%; }
+}

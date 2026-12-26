@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATERRE SC Miner</title>
+<link rel="stylesheet" href="frontend.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<p id="atsm-boot-msg" class="boot">Chargement des données du site…</p>
+    <div class="atsm-shell atsm-fullwidth" data-atsm>
+      <div class="atsm-toolbar">
+        <div class="atsm-toolbar-left">
+          <p class="atsm-title">ATERRE SC MINER<span>Where to mine · Calculateur &amp; Soutes · prix UEX · référence scminer.rocks</span></p>
+        </div>
+        <div class="atsm-toolbar-right">
+          <a class="atsm-btn-official" href="https://scminer.rocks" target="_blank" rel="noopener noreferrer">Ouvrir scminer.rocks ↗</a>
+        </div>
+      </div>
+
+      <div class="atsm-tabs" role="tablist">
+        <button type="button" class="atsm-tab is-active" data-atsm-tab="uex">Where to Mine (UEX)</button>
+        <button type="button" class="atsm-tab" data-atsm-tab="simulator">Simulateur Raffinerie</button>
+        <button type="button" class="atsm-tab" data-atsm-tab="calculator">Calculateur &amp; Soutes</button>
+        <button type="button" class="atsm-tab" data-atsm-tab="official">scminer.rocks</button>
+      </div>
+
+      <div class="atsm-panel is-active" data-atsm-panel="uex">
+        <div class="atsm-tools">
+          <input type="search" class="atsm-search" data-atsm-search placeholder="Rechercher un minerai (Stileron, Quantainium, Bexalite…)" value="">
+          <select data-atsm-category>
+            <option value="">Toutes catégories</option>
+            <option value="Ship">Ship (Prospector / MOLE / Golem)</option>
+            <option value="ROC">ROC / Ground</option>
+            <option value="FPS">FPS / Gems</option>
+          </select>
+          <select data-atsm-system>
+            <option value="">Tous systèmes</option>
+                      </select>
+        </div>
+
+                  <div class="atsm-status" data-atsm-status></div>
+        <div class="atsm-grid" data-atsm-results></div>
+        <p class="atsm-no-results" hidden>Aucun minerai ne correspond aux filtres.</p>
+      </div>
+
+      <!-- Simulateur de Raffinerie complet par minerai & méthode -->
+      <div class="atsm-panel" data-atsm-panel="simulator">
+        <div class="atsm-sim-card">
+          <h3>Simulateur de Raffinerie (Temps, Prix &amp; Rendement par Minerai)</h3>
+          <p class="atsm-calc-sub">Compare toutes les méthodes de raffinerie sur un minerai et une quantité donnés (prix UEX, rendement net, temps de traitement estimé, frais et gain net).</p>
+
+          <div class="atsm-sim-controls">
+            <div class="atsm-field">
+              <label for="atsm-sim-ore">Minerai à raffiner</label>
+              <select id="atsm-sim-ore" data-atsm-sim-ore></select>
+            </div>
+            <div class="atsm-field">
+              <label for="atsm-sim-scu">Quantité brute (SCU)</label>
+              <input type="number" id="atsm-sim-scu" data-atsm-sim-scu min="0.1" step="0.5" value="32">
+            </div>
+            <div class="atsm-field">
+              <label for="atsm-sim-station">Station / Bonus</label>
+              <select id="atsm-sim-station" data-atsm-sim-station>
+                                  <option value="none">
+                    Aucune / Station neutre (0 %)                  </option>
+                                  <option value="arcl1">
+                    ARC-L1 Wide Forest Station                  </option>
+                                  <option value="arcl2">
+                    ARC-L2 Lively Pathway Station                  </option>
+                                  <option value="crul1">
+                    CRU-L1 Ambitious Dream Station                  </option>
+                                  <option value="hurl1">
+                    HUR-L1 Green Glade Station                  </option>
+                                  <option value="hurl2">
+                    HUR-L2 Faithful Dream Station                  </option>
+                                  <option value="micl1">
+                    MIC-L1 Shallow Frontier Station                  </option>
+                                  <option value="micl2">
+                    MIC-L2 Long Forest Station                  </option>
+                                  <option value="pyro_st">
+                    Raffineries Pyro (Orbituary / Checkmate / Ruin)                  </option>
+                              </select>
+            </div>
+            <div class="atsm-field">
+              <label for="atsm-sim-sort">Trier les méthodes par</label>
+              <select id="atsm-sim-sort" data-atsm-sort>
+                <option value="net_desc">Gain net (du plus rentable)</option>
+                <option value="time_asc">Temps de raffinerie (du plus rapide)</option>
+                <option value="yield_desc">Rendement SCU (du plus élevé)</option>
+                <option value="cost_asc">Coût de raffinerie (du moins cher)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="atsm-sim-summary" data-atsm-sim-summary></div>
+
+          <div class="atsm-sim-table-wrap">
+            <table class="atsm-sim-table">
+              <thead>
+                <tr>
+                  <th>Méthode de raffinerie</th>
+                  <th>Vitesse</th>
+                  <th>Temps estimé</th>
+                  <th>Rendement / SCU raffiné</th>
+                  <th>Coût raffinerie</th>
+                  <th>Valeur brute raffinée</th>
+                  <th>Gain net estimé</th>
+                </tr>
+              </thead>
+              <tbody data-atsm-sim-tbody></tbody>
+            </table>
+          </div>
+
+          <p class="atsm-sim-note"><strong>Note :</strong> Les durées et coûts de raffinerie appliqués dans le simulateur sont des profils de référence côté plugin, l’API UEX ne publiant pas de formule ou grille de temps de raffinage unifiée pour tous les procédés. Les prix des minerais et terminaux proviennent bien de la base synchronisée UEX.</p>
+        </div>
+      </div>
+
+      <!-- Calculateur & Soutes (inspiré de scminer.rocks) -->
+      <div class="atsm-panel" data-atsm-panel="calculator">
+        <div class="atsm-calc-layout">
+          <!-- Bloc 1 : Sélection Vaisseau de minage / Véhicule / Vaisseau Cargo & Cargo Plein -->
+          <section class="atsm-calc-card">
+            <h3>1. Vaisseau de minage, Véhicule ou Cargo</h3>
+            <p class="atsm-calc-sub">Choisis ton vaisseau minier, véhicule ROC ou vaisseau cargo (avec profil de sacs modulaires ou SCU personnalisé) pour connaître la capacité disponible et le gain max à soute pleine.</p>
+
+            <div class="atsm-calc-grid-2">
+              <div class="atsm-field">
+                <label for="atsm-rig-select">Vaisseau / Véhicule / Cargo</label>
+                <select id="atsm-rig-select" data-atsm-rig>
+                                      <optgroup label="Vaisseaux de minage">
+                                              <option value="golem">
+                          Drake Golem (32 SCU)                        </option>
+                                              <option value="prospector">
+                          MISC Prospector (32 SCU)                        </option>
+                                              <option value="hyun">
+                          Gatac Hyūn (32 SCU)                        </option>
+                                              <option value="mole">
+                          ARGO MOLE (96 SCU)                        </option>
+                                          </optgroup>
+                                      <optgroup label="Véhicules de minage (Sol / ROC)">
+                                              <option value="roc_ds">
+                          Greycat ROC-DS (2.8 SCU)                        </option>
+                                              <option value="roc">
+                          Greycat ROC (0.8 SCU)                        </option>
+                                          </optgroup>
+                                      <optgroup label="Vaisseaux Cargo (Transport &amp; Vente)">
+                                              <option value="nomad">
+                          Consolidated Outland Nomad (24 SCU)                        </option>
+                                              <option value="cutlass_black">
+                          Drake Cutlass Black (46 SCU)                        </option>
+                                              <option value="zeus_cl">
+                          RSI Zeus Mk II CL (128 SCU)                        </option>
+                                              <option value="freelancer_max">
+                          MISC Freelancer MAX (120 SCU)                        </option>
+                                              <option value="raft">
+                          ARGO RAFT (192 SCU)                        </option>
+                                              <option value="taurus">
+                          RSI Constellation Taurus (174 SCU)                        </option>
+                                              <option value="starlancer_max">
+                          MISC Starlancer MAX (224 SCU)                        </option>
+                                              <option value="caterpillar">
+                          Drake Caterpillar (576 SCU)                        </option>
+                                              <option value="c2_hercules">
+                          Crusader C2 Hercules (696 SCU)                        </option>
+                                              <option value="hull_c">
+                          MISC Hull C (4608 SCU)                        </option>
+                                          </optgroup>
+                                  </select>
+              </div>
+              <div class="atsm-field">
+                <label for="atsm-bag-profile">Configuration soute / sacs</label>
+                <select id="atsm-bag-profile" data-atsm-bag-profile>
+                  <option value="stock">Capacité standard de l'engin</option>
+                  <option value="alt">Configuration étendue (ex. sacs ARGO 48 SCU)</option>
+                  <option value="custom">SCU personnalisé…</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="atsm-calc-grid-2" style="margin-top:10px">
+              <div class="atsm-field" data-atsm-custom-scu-wrap hidden>
+                <label for="atsm-custom-scu">Capacité personnalisée (SCU)</label>
+                <input type="number" id="atsm-custom-scu" data-atsm-custom-scu min="0.1" step="0.1" value="32">
+              </div>
+              <div class="atsm-field">
+                <label for="atsm-fullcargo-ore">Minerai de référence (cargo plein)</label>
+                <select id="atsm-fullcargo-ore" data-atsm-fullcargo-ore></select>
+              </div>
+            </div>
+
+            <div class="atsm-rig-specs" data-atsm-rig-specs></div>
+
+            <div class="atsm-kpi-row">
+              <div class="atsm-kpi">
+                <span>SCU disponible</span>
+                <strong data-atsm-rig-scu>—</strong>
+              </div>
+              <div class="atsm-kpi">
+                <span>Prix unitaire UEX</span>
+                <strong data-atsm-rig-unit>—</strong>
+              </div>
+              <div class="atsm-kpi is-highlight">
+                <span>Somme max (cargo plein)</span>
+                <strong data-atsm-rig-max>—</strong>
+              </div>
+            </div>
+
+            <div class="atsm-calc-actions">
+              <button type="button" class="atsm-btn-secondary" data-atsm-fill-from-rig>Charger ce cargo plein dans le calculateur →</button>
+            </div>
+          </section>
+
+          <!-- Bloc 2 : Calculateur de quantité de minerais + raffinerie + stations + partage équipage -->
+          <section class="atsm-calc-card">
+            <h3>2. Calculateur de minerais &amp; Raffinerie</h3>
+            <p class="atsm-calc-sub">Calcule combien rapporte n’importe quelle quantité de minerais selon la méthode de raffinerie, le bonus de station et le partage d’équipage.</p>
+
+            <div class="atsm-calc-grid-3">
+              <div class="atsm-field">
+                <label for="atsm-batch-ore">Minerai</label>
+                <select id="atsm-batch-ore" data-atsm-batch-ore></select>
+              </div>
+              <div class="atsm-field">
+                <label for="atsm-batch-qty">Quantité (SCU)</label>
+                <input type="number" id="atsm-batch-qty" data-atsm-batch-qty min="0.01" step="0.1" value="10">
+              </div>
+              <div class="atsm-field atsm-field-btn">
+                <button type="button" class="atsm-btn-primary" data-atsm-add-item>+ Ajouter</button>
+              </div>
+            </div>
+
+            <div class="atsm-batch-list-wrap">
+              <table class="atsm-batch-table">
+                <thead>
+                  <tr>
+                    <th>Minerai</th>
+                    <th>Quantité</th>
+                    <th>Prix / SCU</th>
+                    <th>Brut</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody data-atsm-batch-tbody></tbody>
+              </table>
+            </div>
+
+            <div class="atsm-calc-grid-2" style="margin-top:12px">
+              <div class="atsm-field">
+                <label for="atsm-refine-method">Méthode de raffinerie (scminer.rocks)</label>
+                <select id="atsm-refine-method" data-atsm-refine-method>
+                                      <option value="dinyx" >
+                      Dinyx Solventation (~95 % · Très lent)                    </option>
+                                      <option value="ferron" >
+                      Ferron Exchange (~94 % · Lent)                    </option>
+                                      <option value="pyromet" >
+                      Pyrometric Chromalysis (~95 % · Moyen)                    </option>
+                                      <option value="thermonite" >
+                      Thermonitic Deposition (~88 % · Moyen)                    </option>
+                                      <option value="gaskin" >
+                      Gaskin Process (~85 % · Rapide)                    </option>
+                                      <option value="electro" >
+                      Electrostarolysis (~83 % · Rapide)                    </option>
+                                      <option value="cormack" >
+                      Cormack Method (~80 % · Très rapide)                    </option>
+                                      <option value="kazen" >
+                      Kazen Winnowing (~75 % · Rapide)                    </option>
+                                      <option value="xcr" >
+                      XCR Reaction (~78 % · Très rapide)                    </option>
+                                      <option value="raw_sale" >
+                      Vente brute (sans raffinage) (~50 % · Immédiat)                    </option>
+                                  </select>
+              </div>
+              <div class="atsm-field">
+                <label for="atsm-refine-station">Station raffinerie (bonus)</label>
+                <select id="atsm-refine-station" data-atsm-refine-station>
+                                      <option value="none">
+                      Aucune / Station neutre (0 %)                    </option>
+                                      <option value="arcl1">
+                      ARC-L1 Wide Forest Station                    </option>
+                                      <option value="arcl2">
+                      ARC-L2 Lively Pathway Station                    </option>
+                                      <option value="crul1">
+                      CRU-L1 Ambitious Dream Station                    </option>
+                                      <option value="hurl1">
+                      HUR-L1 Green Glade Station                    </option>
+                                      <option value="hurl2">
+                      HUR-L2 Faithful Dream Station                    </option>
+                                      <option value="micl1">
+                      MIC-L1 Shallow Frontier Station                    </option>
+                                      <option value="micl2">
+                      MIC-L2 Long Forest Station                    </option>
+                                      <option value="pyro_st">
+                      Raffineries Pyro (Orbituary / Checkmate / Ruin)                    </option>
+                                  </select>
+              </div>
+            </div>
+            <p class="atsm-method-note" data-atsm-method-note></p>
+
+            <div class="atsm-calc-grid-3" style="margin-top:10px">
+              <div class="atsm-field">
+                <label for="atsm-refine-yield">Rendement final (%)</label>
+                <input type="number" id="atsm-refine-yield" data-atsm-refine-yield min="1" max="100" step="1" value="95">
+              </div>
+              <div class="atsm-field">
+                <label for="atsm-crew-count">Membres équipage</label>
+                <input type="number" id="atsm-crew-count" data-atsm-crew-count min="1" max="30" step="1" value="1">
+              </div>
+              <div class="atsm-field">
+                <label for="atsm-org-cut">Part Org / Carburant (%)</label>
+                <input type="number" id="atsm-org-cut" data-atsm-org-cut min="0" max="90" step="1" value="0">
+              </div>
+            </div>
+
+            <div class="atsm-kpi-row" style="margin-top:14px">
+              <div class="atsm-kpi">
+                <span>Volume &amp; Coût raff.</span>
+                <strong data-atsm-batch-scu>0 SCU</strong>
+              </div>
+              <div class="atsm-kpi">
+                <span>Gain net estimé</span>
+                <strong data-atsm-batch-total>0 aUEC</strong>
+              </div>
+              <div class="atsm-kpi is-highlight">
+                <span>Part / membre</span>
+                <strong data-atsm-batch-per-crew>0 aUEC</strong>
+              </div>
+            </div>
+
+            <div class="atsm-refinery-bridge" data-atsm-refinery-bridge>
+              <div class="atsm-bridge-head">
+                <strong>Raffinerie, Soute Cargo &amp; Timer lié (ATERRE Timers)</strong>
+                <span class="atsm-bridge-badge" data-atsm-bridge-status>Prêt</span>
+              </div>
+              <div class="atsm-bridge-stats" data-atsm-bridge-stats></div>
+              <div class="atsm-calc-grid-2" style="margin-top:10px">
+                <div class="atsm-field">
+                  <label for="atsm-refinery-label">Libellé du lot / timer</label>
+                  <input type="text" id="atsm-refinery-label" data-atsm-refinery-label placeholder="Ex. Raffinerie ARC-L1 · Stileron" value="Raffinerie · Lot minier">
+                </div>
+                <div class="atsm-field">
+                  <label for="atsm-refinery-minutes">Durée de raffinage (minutes)</label>
+                  <input type="number" id="atsm-refinery-minutes" data-atsm-refinery-minutes min="1" max="2880" step="1" value="180">
+                </div>
+              </div>
+              <div class="atsm-calc-actions">
+                <button type="button" class="atsm-btn-primary" data-atsm-start-refinery-timer>⏱ Lancer le timer raffinerie (partagé)</button>
+                <button type="button" class="atsm-btn-ghost" data-atsm-stop-refinery-timer>Arrêter le timer</button>
+              </div>
+              <p class="atsm-bridge-live" data-atsm-bridge-live>Aucun timer de raffinerie actif.</p>
+            </div>
+
+            <div class="atsm-calc-actions" style="justify-content:space-between;align-items:center">
+              <button type="button" class="atsm-btn-secondary" data-atsm-copy-discord>Copier le récapitulatif Discord</button>
+              <button type="button" class="atsm-btn-ghost" data-atsm-clear-batch>Vider le lot</button>
+            </div>
+            <p class="atsm-copy-feedback" data-atsm-copy-feedback hidden>Récapitulatif copié dans le presse-papiers.</p>
+          </section>
+        </div>
+      </div>
+
+      <div class="atsm-panel" data-atsm-panel="official">
+        <div class="atsm-iframe-wrap" style="height:85vh;min-height:640px;">
+          <iframe
+            class="atsm-iframe"
+            src="https://scminer.rocks/"
+            title="scminer.rocks"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            allow="fullscreen"
+          ></iframe>
+        </div>
+        <p class="atsm-iframe-note">Si l’iframe est bloquée, utilise le bouton « Ouvrir scminer.rocks ».</p>
+      </div>
+
+      <div class="atsm-credits">
+        <strong>Crédits :</strong>
+        Données : <a href="https://uexcorp.space" target="_blank" rel="noopener">UEX Corp</a> (API 2.0)
+        · Référence &amp; inspiration : <a href="https://scminer.rocks" target="_blank" rel="noopener">scminer.rocks</a>
+        · Fan tool non officiel — Star Citizen © CIG
+      </div>
+
+      <!-- Detail modal -->
+      <div class="atsm-modal" data-atsm-modal hidden>
+        <div class="atsm-modal-backdrop" data-atsm-close></div>
+        <div class="atsm-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="atsm-modal-title">
+          <button type="button" class="atsm-modal-close" data-atsm-close aria-label="Fermer">×</button>
+          <div class="atsm-modal-body" data-atsm-modal-body></div>
+        </div>
+      </div>
+    </div>
+    
+<script src="bootstrap.js"></script>
+</body>
+</html>

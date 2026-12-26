@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<title>ATERRE Compagnon</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: Bahnschrift, 'Segoe UI', system-ui, sans-serif; }
+  .card { height: 100%; box-sizing: border-box; border: 1px solid #263040; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(circle at 50% 38%, #1b2230 0%, #0a0c0f 72%); box-shadow: inset 0 0 0 1px rgba(209,35,42,.35); }
+  img { width: 250px; height: auto; filter: drop-shadow(0 0 22px rgba(209,35,42,.45)); animation: pulse 2.4s ease-in-out infinite; }
+  .name { color: #e8edf3; letter-spacing: .32em; font-size: .86rem; font-weight: 700; margin-left: .32em; }
+  .bar { width: 230px; height: 3px; background: #1b2230; border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; width: 40%; height: 100%; background: #d1232a; border-radius: 3px; animation: slide 1.3s ease-in-out infinite; }
+  .sub { color: #8d9aae; font-size: .72rem; letter-spacing: .12em; }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+</style>
+</head>
+<body>
+  <div class="card">
+    <img src="/assets/logo.png" alt="ATERRE — Agence Tout Risque" />
+    <div class="name">COMPAGNON</div>
+    <div class="bar"><i></i></div>
+    <div class="sub">Chargement…</div>
+  </div>
+</body>
+</html>
