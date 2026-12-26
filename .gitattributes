@@ -1,0 +1,2 @@
+# Archives de sources (zip/tar.gz des tags) : exclure le interne ATERRE
+wordpress/ export-ignore
