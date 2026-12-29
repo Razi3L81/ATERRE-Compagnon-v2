@@ -27,11 +27,8 @@
 - **Masquage automatique du HUD (mobiglas)** : F1/F2/F11 basculent, Échap ferme — uniquement quand Star Citizen est au premier plan ; touches configurables (clavier + manette/joystick via gilrs).
 - **Démarrage durci** : affichage en ~3 s, insensible à un site lent ou injoignable (cache local + délai 4 s), auto-réparation du boot, sauvegarde/restauration des réglages en JSON.
 
-### 🔌 Plugins WordPress livrés avec cette version
-- ATERRE – Packs de Voix 1.1.2 (bibliothèque + page d'admin ATERRE Studio)
-- ATERRE – Timers 1.0.0
-- ATERRE – Galerie 1.0.0
-- ATERRE – App Bridge 1.8.0, Présentation 1.1.0, Sync 1.0.0, Réputations 1.1.1
+### 🔌 Compatibilité site (à jour = tout fonctionne)
+Les fonctions « org » (packs de voix, timers partagés) nécessitent les plugins WordPress récents — zips dans le dossier `wordpress/` du dépôt : Packs de Voix 1.1.2, Timers 1.0.0, Galerie 1.0.0, App Bridge 1.8.0, Présentation 1.1.0, Sync 1.0.0, Réputations 1.1.1.
 
 ## 2.0.5
 
