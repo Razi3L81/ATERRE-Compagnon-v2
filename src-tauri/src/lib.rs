@@ -1,5 +1,5 @@
 mod diag;
-mod binds;
+pub mod binds;
 mod hud_windows;
 mod hotkeys;
 mod gametools;

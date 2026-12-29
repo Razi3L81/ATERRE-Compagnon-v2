@@ -335,6 +335,8 @@ function hudTab(): HTMLElement {
       for (const file of set.files) {
         fileSel.append(h('option', { value: file.file }, `${file.file} — profil « ${file.profile || 'sans nom'} » (${file.total})`));
       }
+      const savedFile = lsGet<string>('aterre_binds_file', '');
+      if (savedFile && set.files.some((file) => file.file === savedFile)) fileSel.value = savedFile;
       paintResults();
     }).catch((e) => { cStatus.textContent = `Lecture impossible : ${e instanceof Error ? e.message : String(e)}`; });
   };
@@ -355,7 +357,7 @@ function hudTab(): HTMLElement {
   // Restauration automatique : le dossier mémorisé est rechargé (et les binds mis en cache) sans clic.
   if (lsGet<string>('aterre_binds_dir', '')) detect(true);
   dirSel.addEventListener('change', () => loadDir(dirSel.value));
-  fileSel.addEventListener('change', () => paintResults());
+  fileSel.addEventListener('change', () => { lsSet('aterre_binds_file', fileSel.value); paintResults(); });
   searchIn.addEventListener('input', () => paintResults());
 
   cwrap.append(

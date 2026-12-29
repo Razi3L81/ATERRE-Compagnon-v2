@@ -1,6 +1,7 @@
 /* Cockpit cliquable — Phase A : lecture des binds Star Citizen (action → touche). */
 
 import { invoke } from '@tauri-apps/api/core';
+import { DEFAULT_BINDS } from './binds-default';
 
 export interface BindAction {
   action: string;
@@ -33,10 +34,24 @@ export async function bindsFindDirs(): Promise<string[]> {
   return invoke<string[]>('binds_find_dirs');
 }
 
-/** Lit tous les fichiers de binds d'un dossier (parse Rust, double format SC 4.x + hérité). */
+export const DEFAULT_BINDS_FILE = '(intégré) défauts clavier Star Citizen';
+
+/** Lit tous les fichiers de binds d'un dossier (parse Rust, double format SC 4.x + hérité).
+ *  Si aucun profil complet n'existe localement (les exports du jeu ne contiennent que les
+ *  touches modifiées), on ajoute le catalogue de défauts intégré au Compagnon. */
 export async function bindsRead(dir: string, force = false): Promise<BindSet> {
   if (!force && cache && cache.dir === dir) return cache;
-  const files = await invoke<BindFile[]>('binds_read', { path: dir });
+  let files = await invoke<BindFile[]>('binds_read', { path: dir });
+  const best = files.reduce((a, f) => Math.max(a, f.total), 0);
+  if (best < DEFAULT_BINDS.reduce((a, m) => a + m.actions.length, 0)) {
+    files = [...files, {
+      file: DEFAULT_BINDS_FILE,
+      profile: 'défauts du jeu (intégrés)',
+      modified: 0,
+      maps: DEFAULT_BINDS,
+      total: DEFAULT_BINDS.reduce((a, m) => a + m.actions.length, 0),
+    }];
+  }
   cache = { dir, files };
   return cache;
 }
