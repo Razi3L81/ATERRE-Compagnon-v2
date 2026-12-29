@@ -38,6 +38,9 @@ fn mobi_capture_active() -> bool {
 /// Touches écoutées pour le mobiglas : codes VK clavier + boutons manette/joystick (gilrs).
 struct MobiKeys(Mutex<(Vec<u16>, Vec<gilrs::Button>)>);
 
+/// Dernière erreur d'initialisation gilrs (None = OK ou pas encore tenté) — pour le diagnostic.
+static PAD_INIT_ERR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 #[derive(Clone, serde::Deserialize)]
 struct MobiKeysCfg { kb: Vec<String>, pad: Vec<String> }
 
@@ -91,6 +94,37 @@ fn set_mobi_keys(app: AppHandle, cfg: MobiKeysCfg) {
 fn set_mobi_capture(active: bool) {
     let ms = if active { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) } else { 0 };
     MOBI_CAPTURE_AT.store(ms, Ordering::Relaxed);
+}
+
+#[derive(serde::Serialize)]
+struct PadInfo {
+    id: String,
+    name: String,
+}
+
+#[derive(serde::Serialize)]
+struct PadDiag {
+    /// Le poller d'arrière-plan a-t-il réussi à démarrer gilrs ?
+    init_ok: bool,
+    /// Dernière erreur d'init du poller (None = aucune ou inconnue)
+    init_err: Option<String>,
+    /// Manettes visibles par le Compagnon (gilrs/WGI + XInput)
+    gamepads: Vec<PadInfo>,
+}
+
+/// Diagnostic manette/joystick : liste les périphériques que le Compagnon voit vraiment.
+/// Une instance temporaire suffit pour l'énumération ; le poller garde la sienne pour les événements.
+#[tauri::command]
+fn pad_diag() -> PadDiag {
+    let init_err = PAD_INIT_ERR.lock().ok().and_then(|e| e.clone());
+    match gilrs::Gilrs::new() {
+        Ok(g) => PadDiag {
+            init_ok: true,
+            init_err,
+            gamepads: g.gamepads().map(|(id, gp)| PadInfo { id: id.to_string(), name: gp.name().to_string() }).collect(),
+        },
+        Err(e) => PadDiag { init_ok: false, init_err: Some(e.to_string()), gamepads: Vec::new() },
+    }
 }
 
 /// Fenêtre Star Citizen au premier plan ? (titre de fenêtre, sans lecture mémoire)
@@ -216,10 +250,34 @@ fn start_key_poller(app: AppHandle) {
         let mut mobi_kb: std::collections::HashSet<u16> = std::collections::HashSet::new();
         let mut mobi_pad: std::collections::HashSet<gilrs::Button> = std::collections::HashSet::new();
         // Manettes / joysticks (XInput et compatibles) : si aucun périphérique ou échec d'init,
-        // la détection clavier continue de fonctionner normalement.
-        let mut gil = gilrs::Gilrs::new().ok();
+        // la détection clavier continue de fonctionner normalement. Nouvel essai toutes les 5 s
+        // tant que l'init a échoué (manette branchée après le lancement, backend absent au boot…).
+        let mut gil = match gilrs::Gilrs::new() {
+            Ok(g) => {
+                if let Ok(mut e) = PAD_INIT_ERR.lock() { *e = None; }
+                Some(g)
+            }
+            Err(e) => {
+                if let Ok(mut s) = PAD_INIT_ERR.lock() { *s = Some(e.to_string()); }
+                None
+            }
+        };
+        let mut last_gil_try = std::time::Instant::now();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(25));
+
+            if gil.is_none() && last_gil_try.elapsed() >= std::time::Duration::from_secs(5) {
+                last_gil_try = std::time::Instant::now();
+                match gilrs::Gilrs::new() {
+                    Ok(g) => {
+                        if let Ok(mut e) = PAD_INIT_ERR.lock() { *e = None; }
+                        gil = Some(g);
+                    }
+                    Err(e) => {
+                        if let Ok(mut s) = PAD_INIT_ERR.lock() { *s = Some(e.to_string()); }
+                    }
+                }
+            }
 
             // Événements manette/joystick : appuis (bord montant) relayés aux réglages (capture)
             // et utilisés par le détecteur de mobiglas.
@@ -718,6 +776,7 @@ pub fn run() {
             set_shortcuts,
             set_mobi_keys,
             set_mobi_capture,
+            pad_diag,
             diag::hotkey_diag,
             diag::relaunch_as_admin,
             binds::binds_find_dirs,

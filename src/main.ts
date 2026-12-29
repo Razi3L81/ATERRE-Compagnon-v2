@@ -20,7 +20,7 @@ import { renderGameTools } from './views/gametools';
 import { renderScMiner } from './views/scminer';
 import { renderReputation } from './views/reputation';
 import { autoConnect, startTelemetryPolling } from './telemetry';
-import { startAlerts } from './alerts';
+import { startAlerts, ensureVoicePackFromSite } from './alerts';
 import { startSecondScreen } from './secondscreen';
 import { renderFrame } from './views/frame';
 import { cachedModules, loadVisibleModules } from './modules';
@@ -189,6 +189,7 @@ async function startMain() {
   startAlertLoop();
   startTelemetryPolling(1000);
   startAlerts();
+  ensureVoicePackFromSite();
   startSecondScreen();
   void autoConnect();
 

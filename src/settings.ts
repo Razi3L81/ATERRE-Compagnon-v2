@@ -657,6 +657,33 @@ function hudTab(): HTMLElement {
     } }, 'Relancer le Compagnon en administrateur'),
     diagOut,
   );
+
+  /* Diagnostic manette / joystick : le Compagnon voit-il le périphérique ? */
+  const padOut = h('div', { class: 'small' });
+  const padLast = h('p', { class: 'muted small' }, 'Aucun bouton reçu pour le moment.');
+  void listen<string>('mobi-pad', (e) => {
+    if (!e.payload || e.payload === 'Unknown') return;
+    padLast.className = 'ok-text small';
+    padLast.textContent = `Dernier bouton reçu : ${e.payload} — le Compagnon capte bien ta manette.`;
+  }).catch(() => undefined);
+  legacy.append(
+    h('h4', {}, 'Manette / joystick non détectée ?'),
+    h('p', { class: 'muted small' }, 'Branche ta manette, clique sur « Diagnostiquer la manette » puis appuie sur quelques boutons : le Compagnon te dit s’il la voit et quels boutons il reçoit.'),
+    h('button', { class: 'btn small', type: 'button', onclick: async () => {
+      clear(padOut);
+      try {
+        const d = await invoke<{ init_ok: boolean; init_err: string | null; gamepads: { id: number; name: string }[] }>('pad_diag');
+        padOut.append(h('p', { class: d.init_ok ? 'ok-text' : 'error' },
+          d.init_ok ? 'Module manette démarré.' : `Échec du module manette : ${d.init_err ?? 'raison inconnue'}`));
+        const pads = d.gamepads.map((p) => `${p.name} (#${p.id})`);
+        if (pads.length) padOut.append(h('p', { class: 'ok-text' }, `Manette(s) détectée(s) par le Compagnon : ${pads.join(', ')}.`));
+        else padOut.append(h('p', { class: 'muted' }, 'Aucune manette détectée par le Compagnon. Si Windows la voit : elle utilise probablement un mode DirectInput seul (manette PlayStation sans Steam, HOTAS, volants anciens) que le Compagnon ne sait pas lire. Essaie en la branchant en USB, en passant par Steam (Steam Input la traduit en XInput), ou avec une manette compatible XInput (Xbox).'));
+      } catch (e) { padOut.append(h('p', { class: 'error' }, String(e))); }
+    } }, 'Diagnostiquer la manette'),
+    padLast,
+    padOut,
+  );
+
   wrap.append(legacy);
   return wrap;
 }

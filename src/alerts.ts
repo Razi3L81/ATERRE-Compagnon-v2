@@ -1,4 +1,5 @@
 import { lsGet, lsSet } from './util';
+import { Api } from './api';
 import { lastTelemetry, TelFieldMeta, TelSnapshot } from './telemetry';
 export type { TelFieldMeta } from './telemetry';
 
@@ -128,6 +129,7 @@ function beep() {
 
 export interface VoicePack { name: string; voice: string; lines: Record<string, string> }
 const PACK_KEY = 'aterre_voice_pack';
+const PACK_REMOVED_KEY = 'aterre_voice_pack_removed';
 // undefined = pas encore chargé. Chargement paresseux : un pack de plusieurs Mo ne doit pas
 // être lu du localStorage (synchrone) au démarrage de CHAQUE fenêtre — c'était le boot de plomb.
 let pack: VoicePack | null | undefined;
@@ -135,8 +137,37 @@ export function getVoicePack(): VoicePack | null {
   if (pack === undefined) pack = lsGet<VoicePack | null>(PACK_KEY, null);
   return pack;
 }
-export function setVoicePack(p: VoicePack | null) { pack = p; if (p) lsSet(PACK_KEY, p); else localStorage.removeItem(PACK_KEY); }
+export function setVoicePack(p: VoicePack | null) {
+  pack = p;
+  if (p) {
+    lsSet(PACK_KEY, p);
+    // Une installation (fichier ou site) réautorise l'auto-install à la prochaine mise à zéro.
+    localStorage.removeItem(PACK_REMOVED_KEY);
+  } else {
+    localStorage.removeItem(PACK_KEY);
+    // Le retrait est volontaire : ne pas réinstaller automatiquement le pack du site au prochain démarrage.
+    localStorage.setItem(PACK_REMOVED_KEY, '1');
+  }
+}
 let currentAudio: HTMLAudioElement | null = null;
+
+/**
+ * Installe silencieusement le pack de voix officiel depuis le site si aucun pack local n'est présent.
+ * Le pack vit dans le localStorage (par machine) : sans ça, sur un nouveau PC, on retombe sur les
+ * voix Windows sans comprendre pourquoi. Silencieux si le site est injoignable ou sans pack publié.
+ */
+export function ensureVoicePackFromSite(): void {
+  if (getVoicePack() || localStorage.getItem(PACK_REMOVED_KEY) === '1') return;
+  void Api.voicePacks().then((packs) => {
+    if (!packs.length || getVoicePack()) return;
+    const meta = packs[0]; // l'index du site est trié du plus récent au plus ancien
+    return Api.voicePack(meta.id).then((j) => {
+      const lines = j.lines ?? {};
+      if (!Object.keys(lines).length || getVoicePack()) return;
+      setVoicePack({ name: j.name ?? meta.name, voice: j.voice ?? meta.voice, lines });
+    });
+  }).catch(() => undefined);
+}
 
 /** Joue une réplique identifiée : fichier du pack s'il existe, sinon voix système. */
 export function speakLine(id: string, fallbackText: string, force = false) {
