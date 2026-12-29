@@ -564,7 +564,7 @@ function hudTab(): HTMLElement {
   );
 
   /* Mobiglas : touches d'ouverture/fermeture, masquage automatique du HUD */
-  const mobiPending: MobiKeysSettings = (() => { const m = loadMobiKeys(); return { kb: [...m.kb], pad: [...m.pad] }; })();
+  const mobiPending: MobiKeysSettings = (() => { const m = loadMobiKeys(); return { kb: [...m.kb].filter(Boolean), pad: [...m.pad] }; })(); // filtre les anciens chips vides
   const mobiList = h('div', { class: 'chips' });
   const mobiStatus = h('span', { class: 'muted small' }, '');
   const persistMobi = () => { saveMobiKeys(mobiPending); void invoke('set_mobi_keys', { cfg: mobiPending }).catch((e) => { mobiStatus.textContent = String(e); }); };
@@ -597,9 +597,14 @@ function hudTab(): HTMLElement {
     armKb.textContent = '⌨ Appuie sur une touche… (reclique ici pour annuler)';
     kbCaptureHandler = (e: KeyboardEvent) => {
       e.preventDefault(); e.stopPropagation();
-      if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) return;
+      if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph', 'CapsLock', 'Dead', 'Unidentified'].includes(e.key)) return;
       let k = e.key === ' ' ? 'Space' : e.key;
-      if (/^Key[A-Z]$/.test(e.code)) k = k.slice(3);
+      // Lettres et chiffres : toujours depuis e.code (touche physique), sinon surprises :
+      // - trancher e.key au lieu de e.code donnait une chaîne vide (chip vide pour I, O…)
+      // - en AZERTY, e.key des chiffres est « & », « é »… au lieu de 1, 2…
+      if (/^Key[A-Z]$/.test(e.code)) k = e.code.slice(3);
+      else if (/^Digit\d$/.test(e.code)) k = e.code.slice(5);
+      if (!k) { mobiStatus.textContent = 'Touche non reconnue, réessaie.'; return; }
       if (!mobiPending.kb.includes(k)) mobiPending.kb.push(k);
       disarmMobi();
       renderMobiList(); persistMobi();
