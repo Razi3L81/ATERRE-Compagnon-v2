@@ -4,11 +4,14 @@
   "description": "Permissions minimales d'ATERRE Compagnon",
   "windows": [
     "main",
-    "overlay"
+    "overlay",
+    "hudr-*"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-show",
+    "core:window:allow-hide",
     "notification:default",
     "process:allow-restart",
     "updater:default",
