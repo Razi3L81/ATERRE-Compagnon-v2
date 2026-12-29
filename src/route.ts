@@ -19,7 +19,10 @@ export interface RoutePlan {
 const KEY = 'aterre_route_v1';
 
 export const loadRoute = (): RoutePlan | null => lsGet<RoutePlan | null>(KEY, null);
-export const saveRoute = (r: RoutePlan | null) => (r ? lsSet(KEY, r) : localStorage.removeItem(KEY));
+export const saveRoute = (r: RoutePlan | null) => {
+  if (r) lsSet(KEY, r); else localStorage.removeItem(KEY);
+  window.dispatchEvent(new Event('aterre-route-changed'));
+};
 
 /* ---------------------- Partage de route (code texte, sans serveur) ---------------------- */
 

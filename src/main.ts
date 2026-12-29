@@ -21,6 +21,7 @@ import { renderScMiner } from './views/scminer';
 import { renderReputation } from './views/reputation';
 import { autoConnect, startTelemetryPolling } from './telemetry';
 import { startAlerts } from './alerts';
+import { startSecondScreen } from './secondscreen';
 import { renderFrame } from './views/frame';
 import { cachedModules, loadVisibleModules } from './modules';
 import { AppModule } from './api';
@@ -188,6 +189,7 @@ async function startMain() {
   startAlertLoop();
   startTelemetryPolling(1000);
   startAlerts();
+  startSecondScreen();
   void autoConnect();
 
   // Raccourcis choisis par l'utilisateur

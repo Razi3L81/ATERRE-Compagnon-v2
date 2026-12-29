@@ -1,4 +1,5 @@
 mod diag;
+mod binds;
 mod hud_windows;
 mod hotkeys;
 mod gametools;
@@ -718,6 +719,8 @@ pub fn run() {
             set_mobi_capture,
             diag::hotkey_diag,
             diag::relaunch_as_admin,
+            binds::binds_find_dirs,
+            binds::binds_read,
             screenshots::latest_screenshot,
             save_wp_token,
             get_wp_token,

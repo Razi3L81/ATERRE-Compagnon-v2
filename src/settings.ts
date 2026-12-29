@@ -12,7 +12,10 @@ import { exportHud, HUD2_PRESETS, loadHud2, parseHudExport, saveHud2, defaultLay
 import type { HudTheme } from './hud2/model';
 import { Api, GalleryItem } from './api';
 import { lsGet } from './util';
-import { clear, extLinkSite, h, lsSet, nav, openModal, toast } from './util';
+import { clear, extLinkSite, h, lsSet, nav, openExternal, openModal, toast } from './util';
+import { secondScreenEnabled, secondScreenLink, setSecondScreenEnabled } from './secondscreen';
+import QRCode from 'qrcode';
+import { bindsFindDirs, bindsRead, mergeBinds } from './binds';
 
 export type SettingsTab = 'general' | 'hud' | 'site';
 
@@ -108,6 +111,56 @@ function generalTab(): HTMLElement {
     h('h4', {}, 'Sauvegarde des réglages'),
     h('div', { class: 'toolbar' }, exportBtn, importBtn, importFile),
     bakStatus,
+  );
+
+  /* ----- Second écran (téléphone) ----- */
+  const ssStatus = h('p', { class: 'small muted' });
+  const ssLinkRow = h('div', { class: 'toolbar' });
+  const ssQr = h('div', { style: 'display:none; margin-top:8px' }, h('p', { class: 'muted small' }, '📱 Scanne ce QR code avec ton téléphone (appareil photo) pour appairer ta page second écran :'));
+  const showQr = (url: string) => {
+    void QRCode.toDataURL(url, { margin: 1, width: 220, color: { dark: '#0e1216', light: '#ffffff' } })
+      .then((img) => {
+        ssQr.style.display = '';
+        const old = ssQr.querySelector('img');
+        if (old) old.remove();
+        ssQr.append(h('img', { src: img, alt: 'QR code second écran', style: 'border-radius:8px; padding:6px; background:#fff' }));
+      });
+  };
+  const paintSecondScreen = () => {
+    ssLinkRow.textContent = '';
+    ssQr.style.display = 'none';
+    if (secondScreenEnabled()) {
+      ssStatus.textContent = 'Push actif : ta route en cours et My Runs partent vers le site dès qu’elles changent (plugin ATERRE – Second Écran).';
+      void secondScreenLink().then((l) => {
+        showQr(l.url);
+        const code = h('code', { style: 'flex:1; word-break:break-all; font-size:11px' }, l.url);
+        const copy = h('button', { class: 'btn small', type: 'button', title: 'En secours : colle le lien sur le téléphone' }, '📋 Lien (secours)');
+        copy.addEventListener('click', () => { void navigator.clipboard?.writeText(l.url); copy.textContent = '✔ Copié !'; window.setTimeout(() => { copy.textContent = '📋 Lien (secours)'; }, 1500); });
+        const open = h('button', { class: 'btn small', type: 'button' }, 'Ouvrir');
+        open.addEventListener('click', () => { void openExternal(l.url); });
+        ssLinkRow.append(code, copy, open);
+      }).catch((e) => { ssStatus.textContent = `Lien indisponible : ${e instanceof Error ? e.message : String(e)}`; });
+      const off = h('button', { class: 'btn small danger', type: 'button', onclick: () => { setSecondScreenEnabled(false); paintSecondScreen(); } }, 'Désactiver le push');
+      ssLinkRow.append(off);
+    } else {
+      ssStatus.textContent = 'Affiche ta route en cours et tes profits sur ton téléphone, sur une page du site ATERRE (plugin Second Écran requis côté site).';
+      const on = h('button', { class: 'btn small primary', type: 'button' }, '📱 Appairer mon téléphone (QR code)');
+      on.addEventListener('click', () => {
+        void secondScreenLink().then((l) => {
+          setSecondScreenEnabled(true);
+          paintSecondScreen();
+          toast('Second écran activé : scanne le QR code avec ton téléphone.');
+          void l;
+        }).catch((e) => { ssStatus.textContent = `Activation impossible : ${e instanceof Error ? e.message : String(e)}`; });
+      });
+      ssLinkRow.append(on);
+    }
+  };
+  paintSecondScreen();
+  wrap.append(
+    h('h4', {}, 'Second écran (téléphone)'),
+    ssLinkRow, ssQr, ssStatus,
+    h('p', { class: 'muted small' }, 'Le QR code ouvre ta page sur le téléphone (valable pour toujours, re-scannable quand tu veux) ; le lien copié reste disponible en secours. Route étape par étape, actions à faire, timers de l’org et profits — rafraîchis en continu. Les données ne sont visibles qu’avec ton lien personnel.'),
   );
   const opts: [CloseBehavior, string, string][] = [
     ['ask', 'Me demander à chaque fois', ''],
@@ -239,6 +292,77 @@ function hudTab(): HTMLElement {
     status2,
   );
   wrap.append(h('h4', {}, 'HUD — widgets graphiques'), v2wrap);
+
+  /* ----- Cockpit cliquable (Phase A : lecture des binds du jeu) ----- */
+  const cwrap = h('div', { class: 'form-stack' });
+  const cStatus = h('p', { class: 'small muted' });
+  const dirSel = h('select', {});
+  const fileSel = h('select', {});
+  const searchIn = h('input', { type: 'search', style: 'flex:1', placeholder: 'Chercher une action (ex : eject, shields, quantum…)' }) as HTMLInputElement;
+  const resultList = h('div', { style: 'max-height:240px; overflow:auto; font-size:12px' });
+  let bindSet: Awaited<ReturnType<typeof bindsRead>> | null = null;
+
+  const paintResults = () => {
+    if (!bindSet) return;
+    const f = fileSel.value || null;
+    const q = searchIn.value.trim().toLowerCase();
+    const merged = mergeBinds(bindSet.files, f);
+    const rows: HTMLElement[] = [];
+    let nPerso = 0;
+    for (const b of merged) {
+      if (q && !b.action.toLowerCase().includes(q) && !b.label.toLowerCase().includes(q) && !b.map.toLowerCase().includes(q)) continue;
+      if (b.source === 'perso') nPerso++;
+      rows.push(h('div', { style: 'display:flex; gap:10px; padding:2px 0; border-bottom:1px solid var(--border); align-items:baseline' },
+        h('span', { style: 'flex:1; font-family:var(--mono,monospace)' }, `${b.map} · ${b.action}`),
+        h('b', { style: `min-width:130px; color:${b.source === 'perso' ? 'var(--ok,#4cc38a)' : 'inherit'}` }, b.label),
+        b.source === 'perso'
+          ? h('span', { style: 'min-width:170px; font-size:10px; color:var(--ok,#4cc38a)' }, `✎ perso — ${b.file}`)
+          : h('span', { class: 'muted', style: 'min-width:170px; font-size:10px' }, 'défaut du jeu')));
+    }
+    resultList.textContent = '';
+    resultList.append(...rows.slice(0, 200));
+    if (!rows.length) resultList.append(h('p', { class: 'muted small' }, 'Aucun résultat.'));
+    cStatus.textContent = `${merged.length} actions · ${nPerso} touche(s) perso · affiche ${Math.min(rows.length, 200)} résultats`;
+  };
+
+  const loadDir = (dir: string, force = false) => {
+    cStatus.textContent = 'Lecture des binds…';
+    void bindsRead(dir, force).then((set) => {
+      bindSet = set;
+      lsSet('aterre_binds_dir', dir);
+      fileSel.textContent = '';
+      fileSel.append(h('option', { value: '' }, '— Tous les profils (recommandé) —'));
+      for (const file of set.files) {
+        fileSel.append(h('option', { value: file.file }, `${file.file} — profil « ${file.profile || 'sans nom'} » (${file.total})`));
+      }
+      paintResults();
+    }).catch((e) => { cStatus.textContent = `Lecture impossible : ${e instanceof Error ? e.message : String(e)}`; });
+  };
+
+  const detectBtn = h('button', { class: 'btn small', type: 'button' }, '🔎 Détecter / rafraîchir');
+  detectBtn.addEventListener('click', () => {
+    cStatus.textContent = 'Recherche du dossier de mappings…';
+    void bindsFindDirs().then((dirs) => {
+      if (!dirs.length) { cStatus.textContent = 'Aucun dossier StarCitizen\…\controls\mappings trouvé (vérifie que le jeu a tourné au moins une fois).'; return; }
+      dirSel.textContent = '';
+      for (const d of dirs) dirSel.append(h('option', { value: d }, d));
+      const saved = lsGet<string>('aterre_binds_dir', '');
+      if (saved && dirs.includes(saved)) dirSel.value = saved;
+      loadDir(dirSel.value, true);
+    }).catch((e) => { cStatus.textContent = `Détection impossible : ${e instanceof Error ? e.message : String(e)}`; });
+  });
+  dirSel.addEventListener('change', () => loadDir(dirSel.value));
+  fileSel.addEventListener('change', () => paintResults());
+  searchIn.addEventListener('input', () => paintResults());
+
+  cwrap.append(
+    h('div', { class: 'toolbar' }, detectBtn, h('label', { class: 'field' }, h('span', {}, 'Dossier'), dirSel)),
+    h('div', { class: 'toolbar' }, h('label', { class: 'field' }, h('span', {}, 'Profil'), fileSel)),
+    h('div', { class: 'toolbar' }, searchIn),
+    resultList, cStatus,
+    h('p', { class: 'muted small' }, 'Phase A du cockpit cliquable : le Compagnon lit tes profils de touches (deux formats reconnus : ActionMaps 4.x et anciens profils). Ça servira aux widgets cliquables (Phase B) pour envoyer la bonne touche. Aucune modification n’est faite aux fichiers du jeu.'),
+  );
+  wrap.append(h('h4', {}, 'Cockpit cliquable — vérification des binds'), cwrap);
 
   /* ----- Alertes vocales & sons ----- */
   const awrap = h('div', { class: 'form-stack' });
