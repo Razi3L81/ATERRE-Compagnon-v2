@@ -325,8 +325,8 @@ function hudTab(): HTMLElement {
     cStatus.textContent = `${merged.length} actions · ${nPerso} touche(s) perso · affiche ${Math.min(rows.length, 200)} résultats`;
   };
 
-  const loadDir = (dir: string, force = false) => {
-    cStatus.textContent = 'Lecture des binds…';
+  const loadDir = (dir: string, force = false, quiet = false) => {
+    if (!quiet) cStatus.textContent = 'Lecture des binds…';
     void bindsRead(dir, force).then((set) => {
       bindSet = set;
       lsSet('aterre_binds_dir', dir);
@@ -340,17 +340,20 @@ function hudTab(): HTMLElement {
   };
 
   const detectBtn = h('button', { class: 'btn small', type: 'button' }, '🔎 Détecter / rafraîchir');
-  detectBtn.addEventListener('click', () => {
-    cStatus.textContent = 'Recherche du dossier de mappings…';
+  const detect = (auto = false) => {
+    if (!auto) cStatus.textContent = 'Recherche du dossier de mappings…';
     void bindsFindDirs().then((dirs) => {
       if (!dirs.length) { cStatus.textContent = 'Aucun dossier StarCitizen\…\controls\mappings trouvé (vérifie que le jeu a tourné au moins une fois).'; return; }
       dirSel.textContent = '';
       for (const d of dirs) dirSel.append(h('option', { value: d }, d));
       const saved = lsGet<string>('aterre_binds_dir', '');
       if (saved && dirs.includes(saved)) dirSel.value = saved;
-      loadDir(dirSel.value, true);
+      loadDir(dirSel.value, !auto, auto);
     }).catch((e) => { cStatus.textContent = `Détection impossible : ${e instanceof Error ? e.message : String(e)}`; });
-  });
+  };
+  detectBtn.addEventListener('click', () => detect(false));
+  // Restauration automatique : le dossier mémorisé est rechargé (et les binds mis en cache) sans clic.
+  if (lsGet<string>('aterre_binds_dir', '')) detect(true);
   dirSel.addEventListener('change', () => loadDir(dirSel.value));
   fileSel.addEventListener('change', () => paintResults());
   searchIn.addEventListener('input', () => paintResults());
