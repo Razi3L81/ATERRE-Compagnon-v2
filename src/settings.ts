@@ -1,13 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import { checkSite, knownPlugins, moduleFor, purgeCaches } from './site';
 import {
-  CloseBehavior, KEYS_DEFAULT, ShortcutSettings, getCloseBehavior, loadKeys, saveKeys, setCloseBehavior, shortcutDefs,
+  CloseBehavior, KEYS_DEFAULT, MobiKeysSettings, MOBI_DEFAULT, ShortcutSettings, getCloseBehavior, loadKeys, loadMobiKeys, saveKeys, saveMobiKeys, setCloseBehavior, shortcutDefs,
 } from './prefs';
 import { loadOfferedModules, hiddenModules, setHiddenModules } from './modules';
 import { AUTO_UPDATE_KEY, appVersion, autoUpdateEnabled, findUpdate, isStorePackage, showUpdateDialog } from './updater';
-import { emit, emitTo } from '@tauri-apps/api/event';
-import { loadHud2, saveHud2, defaultLayout } from './hud2/model';
+import { emit, emitTo, listen } from '@tauri-apps/api/event';
+import { ensureCatalog, getVoicePack, listVoices, loadAlertsCfg, playBeep, setAlertsCfg, setVoicePack, speak, speakLine, stopSpeaking, suggestReadyAlerts, testVoice, AlertOp, AlertsCfg } from './alerts';
+import type { TelFieldMeta } from './telemetry';
+import { exportHud, HUD2_PRESETS, loadHud2, parseHudExport, saveHud2, defaultLayout, type Hud2 } from './hud2/model';
 import type { HudTheme } from './hud2/model';
+import { Api, GalleryItem } from './api';
 import { lsGet } from './util';
 import { clear, extLinkSite, h, lsSet, nav, openModal, toast } from './util';
 
@@ -66,6 +69,46 @@ function generalTab(): HTMLElement {
   });
 
   wrap.append(h('h4', {}, 'Quand je ferme la fenêtre'));
+
+  /* ----- Sauvegarde / restauration des réglages ----- */
+  const bakStatus = h('p', { class: 'small muted' });
+  const exportBtn = h('button', { class: 'btn small', type: 'button' }, 'Exporter mes réglages');
+  exportBtn.addEventListener('click', () => {
+    const settings: Record<string, string> = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('aterre_')) settings[k] = localStorage.getItem(k) ?? '';
+    }
+    const blob = new Blob([JSON.stringify({ app: 'aterre-compagnon', version: appVersion(), at: new Date().toISOString(), settings }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `aterre-compagnon-reglages-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    bakStatus.textContent = `${Object.keys(settings).length} réglages exportés (HUD, alertes, raccourcis, réputations, timers…). Le passphrase télémétrie n'est jamais inclus.`;
+  });
+  const importBtn = h('button', { class: 'btn small', type: 'button' }, 'Importer des réglages…');
+  const importFile = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+  importFile.addEventListener('change', async () => {
+    const f = importFile.files?.[0];
+    if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()) as { app?: string; version?: string; settings?: Record<string, string> };
+      if (j.app !== 'aterre-compagnon' || !j.settings || typeof j.settings !== 'object') throw new Error('fichier non reconnu');
+      const keys = Object.keys(j.settings).filter((k) => k.startsWith('aterre_'));
+      const n = keys.length;
+      if (!n) throw new Error('aucun réglage dedans');
+      if (!window.confirm(`Ce fichier contient ${n} réglages (version ${j.version ?? '?'}). Les remplacer tous ? La passphrase télémétrie et les jetons ne sont pas touchés.`)) return;
+      for (const k of keys) localStorage.setItem(k, String(j.settings[k]));
+      bakStatus.textContent = `${n} réglages importés. Relance le compagnon pour que tout s'applique.`;
+    } catch (e) { bakStatus.textContent = `Import impossible : ${e instanceof Error ? e.message : String(e)}`; }
+  });
+  importBtn.addEventListener('click', () => importFile.click());
+  wrap.append(
+    h('h4', {}, 'Sauvegarde des réglages'),
+    h('div', { class: 'toolbar' }, exportBtn, importBtn, importFile),
+    bakStatus,
+  );
   const opts: [CloseBehavior, string, string][] = [
     ['ask', 'Me demander à chaque fois', ''],
     ['tray', 'Réduire dans la zone de notification', 'L’app reste active en arrière-plan (timers, alertes, HUD) avec une icône près de l’horloge.'],
@@ -85,6 +128,8 @@ function generalTab(): HTMLElement {
     modBox.append(h('p', { class: 'muted small' }, 'Ces modules sont proposés par le site ATERRE. Décoche ceux que tu ne veux pas voir dans le menu.'));
     const hidden = new Set(hiddenModules());
     for (const m of list) {
+      // séparateurs et titres de section : gérés depuis le site, pas masquables ici
+      if (m.type === 'separator' || m.type === 'heading') continue;
       const c = h('input', { type: 'checkbox', checked: !hidden.has(m.id) });
       c.addEventListener('change', () => { if (c.checked) hidden.delete(m.id); else hidden.add(m.id); setHiddenModules([...hidden]); nav.dispatchEvent(new Event('modules')); });
       modBox.append(h('label', { class: 'check' }, c, ' ', m.label, m.type === 'native' ? '' : h('span', { class: 'muted small' }, m.type === 'frame' ? ' (page web)' : ' (lien)')));
@@ -109,8 +154,57 @@ function hudTab(): HTMLElement {
   // les événements ne sont jamais ralentis, contrairement aux sondages d'une fenêtre occluse par le jeu.
   const saveCfg = () => { saveHud2(cfg); void emit('hud2-cfg-changed', {}).catch(() => undefined); };
   const status2 = h('p', { class: 'muted small' });
-  const themeSel = h('select', {}, h('option', { value: 'acier', selected: cfg.theme === 'acier' }, 'Acier (militaire, sombre)'), h('option', { value: 'neon', selected: cfg.theme === 'neon' }, 'Néon'));
+  const themeSel = h('select', {},
+    h('option', { value: 'acier', selected: cfg.theme === 'acier' }, 'Acier (militaire, sombre)'),
+    h('option', { value: 'neon', selected: cfg.theme === 'neon' }, 'Néon'),
+    h('option', { value: 'amber', selected: cfg.theme === 'amber' }, 'Ambre (cockpit minier)'),
+    h('option', { value: 'verde', selected: cfg.theme === 'verde' }, 'Vert radar'),
+    h('option', { value: 'violet', selected: cfg.theme === 'violet' }, 'Violet (XenoThreat)'),
+    h('option', { value: 'neige', selected: cfg.theme === 'neige' }, 'Neige (clair)'),
+  );
   themeSel.addEventListener('change', () => { cfg.theme = themeSel.value as HudTheme; saveCfg(); });
+  // Presets : dispositions prêtes par situation de jeu
+  const presetSel = h('select', {}, h('option', { value: '' }, '— Choisir un preset —'),
+    ...HUD2_PRESETS.map((p) => h('option', { value: p.id }, p.label)));
+  presetSel.addEventListener('change', () => {
+    const p = HUD2_PRESETS.find((x) => x.id === presetSel.value);
+    if (!p) return;
+    if (!window.confirm(`Remplacer ton HUD actuel par le preset « ${p.label} » ? (tes widgets actuels seront remplacés)`)) { presetSel.value = ''; return; }
+    const next = p.make();
+    cfg.theme = next.theme; cfg.widgets = next.widgets;
+    themeSel.value = cfg.theme;
+    saveCfg();
+    presetSel.value = '';
+    status2.textContent = `Preset « ${p.label} » appliqué — affiche le HUD pour le voir.`;
+  });
+  // Export / partage fichier
+  const expBtn = h('button', { class: 'btn small', type: 'button' }, '⇩ Exporter mon HUD');
+  expBtn.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(exportHud(loadHud2()), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `hud-aterre-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  const impBtn = h('button', { class: 'btn small', type: 'button' }, '⇧ Importer un HUD…');
+  const impFile = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+  impFile.addEventListener('change', async () => {
+    const f = impFile.files?.[0];
+    if (!f) return;
+    try {
+      const hud = parseHudExport(await f.text());
+      if (!window.confirm(`Installer le HUD « ${f.name} » ? (remplace ton HUD actuel)`)) return;
+      saveHud2(hud);
+      void emit('hud2-cfg-changed', {}).catch(() => undefined);
+      status2.textContent = 'HUD importé — affiche-le pour le voir.';
+    } catch (e) { status2.textContent = `Import impossible : ${e instanceof Error ? e.message : String(e)}`; }
+    impFile.value = '';
+  });
+  impBtn.addEventListener('click', () => impFile.click());
+  // Galerie du site : parcourir et installer les HUD de l'organisation
+  const galBtn = h('button', { class: 'btn small primary', type: 'button' }, '★ Galerie ATERRE');
+  galBtn.addEventListener('click', () => void openGallery());
   const op2 = h('input', { type: 'range', min: '30', max: '100', value: String(Math.round(cfg.opacity * 100)) });
   op2.addEventListener('input', () => { cfg.opacity = Number(op2.value) / 100; saveCfg(); });
   const monSel = h('select', {}, h('option', { value: '-1', selected: cfg.monitor === -1 }, 'Écran principal'));
@@ -132,16 +226,183 @@ function hudTab(): HTMLElement {
       h('button', { class: 'btn small', type: 'button', onclick: () => { saveHud2(defaultLayout()); void emit('hud2-cfg-changed', {}).catch(() => undefined); status2.textContent = 'Disposition par défaut rétablie.'; } }, 'Disposition par défaut'),
     ),
     h('div', { class: 'toolbar' },
+      h('label', { class: 'field' }, h('span', {}, 'Preset'), presetSel),
       h('label', { class: 'field' }, h('span', {}, 'Thème'), themeSel),
       h('label', { class: 'field' }, h('span', {}, 'Écran'), monSel),
       h('label', { class: 'field' }, h('span', {}, 'Opacité'), op2),
     ),
+    h('div', { class: 'toolbar' }, expBtn, impBtn, galBtn, impFile),
+    h('p', { class: 'muted small' }, 'Carte pour tes streams (OBS) : source « Navigateur » avec l’URL ', h('code', {}, 'http://127.0.0.1:2943/'), ' — vaisseau, boucliers, coque, carburant et quantum en direct, poussés par le Compagnon. Le fond de la page est déjà transparent (garde le CSS par défaut d’OBS), la carte se pose sur ton stream telle quelle.'),
     h('label', { class: 'check' }, og, ' N’afficher le HUD que quand Star Citizen est lancé'),
     h('label', { class: 'check' }, ct2, ' Les clics traversent le HUD en jeu (décoche pour cliquer les boutons du HUD : Vault, route…)'),
     h('p', { class: 'muted small' }, 'En mode édition : glisse les widgets (aimantés aux bords et voisins), ajoute-en depuis la palette, clique un widget pour régler sa variante, son champ du catalogue officiel, son échelle et les profils où il apparaît. La télémétrie du jeu doit être connectée pour les valeurs réelles ; sans elle, le HUD reste utilisable pour les timers ATERRE.'),
     status2,
   );
   wrap.append(h('h4', {}, 'HUD — widgets graphiques'), v2wrap);
+
+  /* ----- Alertes vocales & sons ----- */
+  const awrap = h('div', { class: 'form-stack' });
+  const acfg = loadAlertsCfg();
+  const saveA = () => setAlertsCfg(acfg);
+  const voiceChk = h('input', { type: 'checkbox', checked: acfg.voice });
+  voiceChk.addEventListener('change', () => { acfg.voice = voiceChk.checked; saveA(); if (!acfg.voice) stopSpeaking(); });
+  const landingChk = h('input', { type: 'checkbox', checked: acfg.landing });
+  landingChk.addEventListener('change', () => { acfg.landing = landingChk.checked; saveA(); });
+  // Voix : françaises en premier, autres langues (anglais…) après
+  const voiceSel = h('select', {});
+  const fillVoices = () => {
+    const { fr, others } = listVoices();
+    voiceSel.replaceChildren();
+    if (!fr.length && !others.length) { voiceSel.append(h('option', {}, 'Aucune voix installée')); return; }
+    if (fr.length) voiceSel.append(h('option', { value: '', selected: !acfg.voiceURI }, '— Voix française automatique —'));
+    for (const v of fr) voiceSel.append(h('option', { value: v.voiceURI, selected: acfg.voiceURI === v.voiceURI }, `🇫🇷 ${v.name} (${v.lang})`));
+    if (fr.length && others.length) voiceSel.append(h('option', { disabled: true }, '— Autres langues —'));
+    for (const v of others) voiceSel.append(h('option', { value: v.voiceURI, selected: acfg.voiceURI === v.voiceURI }, `${v.name} (${v.lang})`));
+  };
+  fillVoices();
+  if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = fillVoices;
+  voiceSel.addEventListener('change', () => { acfg.voiceURI = voiceSel.value || null; saveA(); });
+  const rateIn = h('input', { type: 'range', min: '60', max: '160', value: String(Math.round((acfg.rate || 1) * 100)) });
+  rateIn.addEventListener('change', () => { acfg.rate = Number(rateIn.value) / 100; saveA(); });
+  const volIn = h('input', { type: 'range', min: '10', max: '100', value: String(Math.round((acfg.volume ?? 1) * 100)) });
+  volIn.addEventListener('change', () => { acfg.volume = Number(volIn.value) / 100; saveA(); });
+  const aStatus = h('span', { class: 'muted small' });
+  // Pack de voix pré-générées (Azure) : prioritaire sur la voix système
+  const packStatus = h('span');
+  const packBadge = h('span', { style: 'display:none; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#12301f; color:#6fe28a; border:1px solid #2c5c3f; align-self:center' });
+  const refreshPackStatus = () => {
+    const p = getVoicePack();
+    if (p) {
+      packStatus.textContent = `🎙 Pack « ${p.name} » actif — ${Object.keys(p.lines).length} répliques. Les répliques du pack sont jouées en audio ; la voix choisie ci-dessus ne sert qu'aux alertes personnalisées.`;
+      packBadge.style.display = '';
+      packBadge.textContent = `🎙 ${p.name} — ${Object.keys(p.lines).length} répliques`;
+      packBadge.title = `Pack actif (${p.voice}) : les répliques correspondantes sont jouées en audio.`;
+    } else {
+      packStatus.textContent = 'Aucun pack : la voix système est utilisée.';
+      packBadge.style.display = 'none';
+    }
+  };
+  const packBtn = h('button', { class: 'btn small', type: 'button' }, 'Retirer le pack');
+  packBtn.addEventListener('click', () => { setVoicePack(null); refreshPackStatus(); });
+  const importPack = h('button', { class: 'btn small', type: 'button' }, '⇧ Importer un pack de voix…');
+  const importPackSite = h('button', { class: 'btn small', type: 'button', title: 'Packs publiés sur le site ATERRE' }, '⇩ Depuis le site');
+  importPackSite.addEventListener('click', () => {
+    importPackSite.disabled = true;
+    void Api.voicePacks().then((packs) => {
+      importPackSite.disabled = false;
+      if (!packs.length) { toast('Aucun pack de voix publié sur le site pour le moment.'); return; }
+      const list = h('div', { class: 'form-stack' });
+      for (const p of packs) {
+        const row = h('button', { class: 'btn', type: 'button', style: 'text-align:left; display:block; width:100%' },
+          h('b', {}, p.name), h('div', { class: 'muted small' }, `${p.voice} — ${p.count} répliques${p.at ? ' · ' + p.at.slice(0, 10) : ''}`));
+        row.addEventListener('click', () => {
+          modal.close();
+          void Api.voicePack(p.id).then((j) => {
+            const n = Object.keys(j.lines ?? {}).length;
+            if (!n) { toast('Ce pack est vide.'); return; }
+            if (!window.confirm(`Installer le pack « ${j.name} » (${j.voice} — ${n} répliques) depuis le site ?`)) return;
+            setVoicePack({ name: j.name, voice: j.voice ?? '?', lines: j.lines ?? {} });
+            refreshPackStatus();
+            speakLine(Object.keys(getVoicePack()!.lines)[0], 'Pack de voix installé.', true);
+          }).catch((e) => toast(`Échec du téléchargement : ${e instanceof Error ? e.message : String(e)}`));
+        });
+        list.append(row);
+      }
+      const modal = openModal('Packs de voix ATERRE — choisis-en un', list);
+    }).catch((e) => {
+      importPackSite.disabled = false;
+      toast(`Site injoignable : ${e instanceof Error ? e.message : String(e)}`);
+    });
+  });
+  const importPackFile = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+  importPackFile.addEventListener('change', async () => {
+    const f = importPackFile.files?.[0];
+    if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()) as { name?: string; voice?: string; lines?: Record<string, string> };
+      const n = Object.keys(j.lines ?? {}).length;
+      if (!n) throw new Error('aucune réplique dans ce fichier');
+      if (!window.confirm(`Installer le pack « ${j.name ?? f.name} » (${j.voice ?? '?'} — ${n} répliques) ?`)) return;
+      setVoicePack({ name: j.name ?? f.name.replace(/\.json$/i, ''), voice: j.voice ?? '?', lines: j.lines ?? {} });
+      refreshPackStatus();
+      speakLine(Object.keys(getVoicePack()!.lines)[0], 'Pack de voix installé.', true);
+    } catch (e) { window.alert(`Pack invalide : ${e instanceof Error ? e.message : String(e)}`); }
+    importPackFile.value = '';
+  });
+  importPack.addEventListener('click', () => importPackFile.click());
+  refreshPackStatus();
+  // Lignes d'alerte : champ, condition, message, son, activation
+  const ruleRows = h('div', { class: 'form-stack' });
+  const OPS: [AlertOp, string][] = [['below', 'passe sous'], ['above', 'dépasse'], ['on', 's’allume'], ['off', 's’éteint']];
+  let catalog: TelFieldMeta[] | null = null;
+  const fieldLabel = (id: string): string => catalog?.find((f) => f.id === id)?.long_label ?? catalog?.find((f) => f.id === id)?.label ?? id;
+  const drawRules = () => {
+    clear(ruleRows);
+    if (!acfg.rules.length) ruleRows.append(h('p', { class: 'muted small' }, 'Aucune alerte. Ajoute-les une à une, ou pars des alertes prêtes (boucliers, coque, carburant, missiles, oxygène).'));
+    for (const r of acfg.rules) {
+      const row = h('div', { class: 'toolbar', style: 'align-items:center;gap:8px' });
+      const en = h('input', { type: 'checkbox', checked: r.enabled, title: 'Activée' });
+      en.addEventListener('change', () => { r.enabled = en.checked; saveA(); });
+      const fSel = h('select', { style: 'max-width:190px' });
+      if (catalog) {
+        for (const f of [...catalog].sort((a, b) => (a.long_label ?? a.id).localeCompare(b.long_label ?? b.id, 'fr')))
+          fSel.append(h('option', { value: f.id, selected: f.id === r.field }, f.long_label || f.label || f.id));
+      } else fSel.append(h('option', {}, r.field));
+      fSel.addEventListener('change', () => { r.field = fSel.value; saveA(); drawRules(); });
+      const opSel = h('select', {});
+      for (const [op, lab] of OPS) opSel.append(h('option', { value: op, selected: r.op === op }, lab));
+      opSel.addEventListener('change', () => { r.op = opSel.value as AlertOp; saveA(); drawRules(); });
+      const isRatio = (catalog?.find((f) => f.id === r.field)?.kind ?? 'ratio') === 'ratio';
+      const thr = h('input', { type: 'number', style: 'width:76px', value: r.threshold === null ? '' : String(isRatio ? Math.round(r.threshold * 100) : r.threshold), step: isRatio ? '5' : 'any' });
+      thr.addEventListener('change', () => {
+        const v = Number(thr.value);
+        r.threshold = Number.isFinite(v) && thr.value !== '' ? (isRatio ? v / 100 : v) : null;
+        saveA();
+      });
+      const msg = h('input', { type: 'text', style: 'flex:1;min-width:150px', value: r.message, placeholder: 'Phrase annoncée' });
+      msg.addEventListener('change', () => { r.message = msg.value; saveA(); });
+      const snd = h('input', { type: 'checkbox', checked: r.sound, title: 'Bip sonore' });
+      snd.addEventListener('change', () => { r.sound = snd.checked; saveA(); });
+      const test = h('button', { class: 'btn small', type: 'button', title: 'Tester cette alerte' }, '▶');
+      test.addEventListener('click', () => { if (r.sound) playBeep(); if (r.voice) speakLine(r.id, r.message, true); });
+      const del = h('button', { class: 'btn small', type: 'button', title: 'Supprimer' }, '✕');
+      del.addEventListener('click', () => { acfg.rules = acfg.rules.filter((x) => x !== r); saveA(); drawRules(); });
+      row.append(en, fSel, opSel, ...(r.op === 'on' || r.op === 'off' ? [] : [thr]), msg, h('label', { class: 'check', title: 'Bip sonore' }, snd), test, del);
+      ruleRows.append(row);
+    }
+  };
+  const addRow = h('button', { class: 'btn small', type: 'button' }, '＋ Alerte personnalisée');
+  addRow.addEventListener('click', () => {
+    acfg.rules.push({ id: `c-${Date.now()}`, field: catalog?.[0]?.id ?? 'shields', op: 'below', threshold: 0.25, message: 'Alerte', voice: true, sound: false, cooldownMs: 30_000, enabled: true });
+    saveA(); drawRules();
+  });
+  const readyRow = h('button', { class: 'btn small primary', type: 'button' }, '⚡ Ajouter les alertes prêtes');
+  readyRow.addEventListener('click', () => {
+    if (!catalog) { aStatus.textContent = 'Catalogue pas encore chargé — réessaie dans un instant.'; return; }
+    const ready = suggestReadyAlerts(catalog);
+    let added = 0;
+    for (const r of ready) if (!acfg.rules.some((x) => x.field === r.field && x.op === r.op && x.threshold === r.threshold)) { acfg.rules.push(r); added++; }
+    saveA(); drawRules();
+    aStatus.textContent = added ? `${added} alerte(s) prête(s) ajoutée(s).` : 'Les alertes prêtes sont déjà toutes là.';
+  });
+  void ensureCatalog().then((c) => { catalog = c; drawRules(); }).catch(() => drawRules());
+  drawRules();
+  awrap.append(
+    h('label', { class: 'check' }, voiceChk, ' Activer le vocal et les sons (désactivé par défaut) — uniquement en jeu, quand la télémétrie est connectée'),
+    h('label', { class: 'check' }, landingChk, ' Annonces d’atterrissage : altitude de 100 m à 5 m, « vérifie le train », « trop vite », « posé »'),
+    h('div', { class: 'toolbar' },
+      h('label', { class: 'field' }, h('span', {}, 'Voix'), voiceSel),
+      packBadge,
+      h('label', { class: 'field' }, h('span', {}, 'Vitesse'), rateIn),
+      h('label', { class: 'field' }, h('span', {}, 'Volume'), volIn),
+      h('button', { class: 'btn small', type: 'button', onclick: () => testVoice() }, 'Tester la voix'),
+      packBtn, importPack, importPackSite, importPackFile,
+    ),
+    h('p', { class: 'muted small' }, packStatus, ' Sans pack, les voix françaises de ton système sont proposées en premier. Pour une voix de qualité supérieure et identique chez tous les membres : génère un pack de voix avec ', h('code', {}, 'scripts\\gen-voices-omnivoice.ps1'), ' (local, ta GPU) ou ', h('code', {}, 'scripts\\gen-voices-azure.ps1'), ' (Azure TTS, gratuit jusqu’à 500 k caractères/mois), puis importe-le ici — les répliques du pack sont jouées en fichiers audio, la voix système prend le relais pour le reste.'),
+    ruleRows,
+    h('div', { class: 'toolbar' }, addRow, readyRow, aStatus),
+  );
+  wrap.append(h('h4', {}, 'Alertes & voix'), awrap);
 
   const legacy = h('div', { class: 'form-stack' });
   const status = h('p', { class: 'muted small' });
@@ -171,6 +432,75 @@ function hudTab(): HTMLElement {
       } }, 'Valeurs par défaut'),
     ),
     status,
+  );
+
+  /* Mobiglas : touches d'ouverture/fermeture, masquage automatique du HUD */
+  const mobiPending: MobiKeysSettings = (() => { const m = loadMobiKeys(); return { kb: [...m.kb], pad: [...m.pad] }; })();
+  const mobiList = h('div', { class: 'chips' });
+  const mobiStatus = h('span', { class: 'muted small' }, '');
+  const persistMobi = () => { saveMobiKeys(mobiPending); void invoke('set_mobi_keys', { cfg: mobiPending }).catch((e) => { mobiStatus.textContent = String(e); }); };
+  let mobiCapture: 'kb' | 'pad' | null = null;
+  let mobiUnlistenPad: (() => void) | null = null;
+  let kbCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
+  const disarmMobi = () => {
+    if (mobiUnlistenPad) { mobiUnlistenPad(); mobiUnlistenPad = null; }
+    if (kbCaptureHandler) { window.removeEventListener('keydown', kbCaptureHandler, true); kbCaptureHandler = null; }
+    void invoke('set_mobi_capture', { active: false }).catch(() => undefined);
+    mobiCapture = null;
+    armKb.textContent = '＋ Écouter une touche clavier';
+    armPad.textContent = '＋ Écouter un bouton manette / joystick';
+  };
+  const renderMobiList = () => {
+    clear(mobiList);
+    if (!mobiPending.kb.length && !mobiPending.pad.length) mobiList.append(h('span', { class: 'muted small' }, 'Aucune touche écoutée — le HUD ne se masquera jamais automatiquement.'));
+    for (const k of mobiPending.kb) mobiList.append(h('button', { class: 'chip-btn', type: 'button', title: 'Retirer', onclick: () => { mobiPending.kb = mobiPending.kb.filter((x) => x !== k); renderMobiList(); persistMobi(); } }, `${k} ×`));
+    for (const p of mobiPending.pad) mobiList.append(h('button', { class: 'chip-btn', type: 'button', title: 'Retirer', onclick: () => { mobiPending.pad = mobiPending.pad.filter((x) => x !== p); renderMobiList(); persistMobi(); } }, `🎮 ${p} ×`));
+  };
+  const armKb = h('button', { class: 'btn small', type: 'button' });
+  const armPad = h('button', { class: 'btn small', type: 'button' });
+  armKb.textContent = '＋ Écouter une touche clavier';
+  armPad.textContent = '＋ Écouter un bouton manette / joystick';
+  armKb.addEventListener('click', () => {
+    if (mobiCapture) { disarmMobi(); return; }
+    disarmMobi();
+    mobiCapture = 'kb';
+    void invoke('set_mobi_capture', { active: true }).catch(() => undefined);
+    armKb.textContent = '⌨ Appuie sur une touche… (reclique ici pour annuler)';
+    kbCaptureHandler = (e: KeyboardEvent) => {
+      e.preventDefault(); e.stopPropagation();
+      if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) return;
+      let k = e.key === ' ' ? 'Space' : e.key;
+      if (/^Key[A-Z]$/.test(e.code)) k = k.slice(3);
+      if (!mobiPending.kb.includes(k)) mobiPending.kb.push(k);
+      disarmMobi();
+      renderMobiList(); persistMobi();
+      mobiStatus.textContent = `« ${k} » ajoutée.`;
+    };
+    window.addEventListener('keydown', kbCaptureHandler, true);
+  });
+  armPad.addEventListener('click', () => {
+    if (mobiCapture) { disarmMobi(); return; }
+    disarmMobi();
+    mobiCapture = 'pad';
+    void invoke('set_mobi_capture', { active: true }).catch(() => undefined);
+    armPad.textContent = '🎮 Appuie sur un bouton de ta manette / ton joystick… (reclique ici pour annuler)';
+    mobiStatus.textContent = 'Bouge un stick ou appuie sur un bouton de la manette (elle doit être allumée).';
+    void listen<string>('mobi-pad', (e) => {
+      if (mobiCapture !== 'pad' || !e.payload || e.payload === 'Unknown') return;
+      if (!mobiPending.pad.includes(e.payload)) mobiPending.pad.push(e.payload);
+      disarmMobi();
+      renderMobiList(); persistMobi();
+      mobiStatus.textContent = `Bouton « ${e.payload} » ajouté.`;
+    }).then((u) => { mobiUnlistenPad = u; }).catch(() => undefined);
+  });
+  renderMobiList();
+  legacy.append(
+    h('h4', {}, 'Masquage automatique du HUD (mobiglas)'),
+    h('p', { class: 'muted small' }, 'Quand Star Citizen est au premier plan, le HUD se masque à l’ouverture du mobiglas et réapparaît à sa fermeture. Par défaut : F1, F2 et F11 ouvrent/ferment, Échap ferme. Si tu as changé ces touches dans ton layout Star Citizen, adapte la liste ici. Tu peux aussi assigner un bouton de manette ou de joystick (XInput et compatibles) qui bascule le mobiglas : clique sur « Écouter un bouton » puis appuie sur le bouton voulu.'),
+    mobiList,
+    h('div', { class: 'toolbar' }, armKb, armPad,
+      h('button', { class: 'btn small', type: 'button', onclick: () => { disarmMobi(); mobiPending.kb = [...MOBI_DEFAULT.kb]; mobiPending.pad = []; renderMobiList(); persistMobi(); mobiStatus.textContent = 'Touches par défaut rétablies (F1, F2, F11, Échap).'; } }, 'Valeurs par défaut'),
+      mobiStatus),
   );
 
   /* Diagnostic : le raccourci ne réagit pas dans Star Citizen */
@@ -249,4 +579,41 @@ export function openSettings(tab: SettingsTab = 'general') {
   };
   draw();
   openModal('Réglages', body);
+}
+
+/** Galerie ATERRE : dispositions de HUD partagées par l'organisation, servies par le site. */
+async function openGallery(): Promise<void> {
+  const list = h('div', { class: 'form-stack' }, h('p', { class: 'muted' }, 'Chargement de la galerie…'));
+  openModal('★ Galerie ATERRE — dispositions de HUD', list);
+  let items: GalleryItem[] = [];
+  try {
+    const r = await Api.gallery();
+    items = r.data.items;
+  } catch (e) {
+    list.replaceChildren(h('p', { class: 'error' }, `Galerie indisponible : ${e instanceof Error ? e.message : String(e)}`),
+      h('p', { class: 'muted small' }, 'Le plugin « ATERRE – Galerie » doit être installé et actif sur le site.'));
+    return;
+  }
+  clear(list);
+  list.append(h('p', { class: 'muted small' }, 'Choisis une disposition : elle remplace ton HUD actuel (tu pourras la retoucher en mode édition, ou réimporter ton HUD exporté pour revenir en arrière).'));
+  if (!items.length) {
+    list.append(h('p', { class: 'muted' }, 'La galerie est vide pour l’instant — sois le premier à partager ton HUD !'),
+      h('p', { class: 'muted small' }, 'Exporte ton HUD (bouton « Exporter mon HUD »), puis dépose-le dans ATERRE Galerie sur le site.'));
+    return;
+  }
+  for (const it of items) {
+    list.append(h('section', { class: 'rep-card' },
+      h('header', { class: 'rep-head' },
+        h('h3', {}, it.title),
+        h('span', { class: 'rep-rank' }, [it.author, it.kind === 'theme' ? 'thème' : 'HUD', it.updated ? new Date(it.updated).toLocaleDateString('fr-FR') : null].filter(Boolean).join(' · '))),
+      h('p', { class: 'muted small' }, `${it.hud?.widgets?.length ?? 0} widget(s) — thème ${it.hud?.theme ?? '?'}`),
+      h('button', { class: 'btn small primary', type: 'button', onclick: () => {
+        if (!it.hud?.widgets?.length) return;
+        if (!window.confirm(`Installer « ${it.title} » ? (remplace ton HUD actuel)`)) return;
+        saveHud2(it.hud as Hud2);
+        void emit('hud2-cfg-changed', {}).catch(() => undefined);
+        toast('HUD installé — affiche-le pour le voir.');
+      } }, 'Installer ce HUD'),
+    ));
+  }
 }

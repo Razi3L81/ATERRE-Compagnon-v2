@@ -11,7 +11,7 @@ pub struct Combo {
     pub vk: u16,
 }
 
-fn vk_from_name(n: &str) -> Option<u16> {
+pub fn vk_from_name(n: &str) -> Option<u16> {
     let u = n.to_ascii_uppercase();
     if u.len() == 1 {
         let ch = u.as_bytes()[0];
@@ -35,6 +35,10 @@ fn vk_from_name(n: &str) -> Option<u16> {
     }
     match u.as_str() {
         "SPACE" => Some(0x20),
+        "ESCAPE" | "ESC" => Some(0x1B),
+        "ENTER" | "RETURN" => Some(0x0D),
+        "TAB" => Some(0x09),
+        "BACKSPACE" => Some(0x08),
         "ARROWLEFT" | "LEFT" => Some(0x25),
         "ARROWUP" | "UP" => Some(0x26),
         "ARROWRIGHT" | "RIGHT" => Some(0x27),
@@ -61,6 +65,18 @@ pub fn parse_combo(s: &str) -> Option<Combo> {
         }
     }
     if c.vk == 0 { None } else { Some(c) }
+}
+
+/// Touche seule enfoncée ? (utilisée par le détecteur de mobiglas)
+#[cfg(windows)]
+pub fn vk_down(vk: u16) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+pub fn vk_down(_vk: u16) -> bool {
+    false
 }
 
 #[cfg(windows)]

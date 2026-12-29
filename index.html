@@ -7,6 +7,71 @@
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      // Diagnostique : toute erreur de démarrage s'affiche dans la page elle-même
+      // (une fenêtre blanche muette ne doit jamais être le seul symptôme).
+      (function () {
+        var shown = 0;
+        function show(kind, msg) {
+          if (shown++ > 8) return;
+          var d = document.createElement('pre');
+          d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;margin:0;padding:10px;background:#5a1020;color:#ffd9d9;font:12px Consolas,monospace;border-radius:8px;white-space:pre-wrap;max-height:40%;overflow:auto';
+          d.textContent = '[' + kind + '] ' + msg + '\n' + (new Error().stack || '');
+          document.body.appendChild(d);
+        }
+        window.addEventListener('error', function (e) { show('erreur', e.message); }, true);
+        window.addEventListener('unhandledrejection', function (e) { show('promesse', e.reason && (e.reason.stack || e.reason.message) || String(e.reason)); });
+        // Erreurs de chargement de scripts/modules (ne passent pas par window.error) :
+        document.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && t.tagName === 'SCRIPT') show('module', 'échec de chargement : ' + (t.src || 'inline'));
+        }, true);
+        // Diagnostic silencieux : quand tout va bien, rien ne s'affiche du tout.
+        setTimeout(function () {
+          var I = window.__TAURI_INTERNALS__;
+          var ok = I && I.invoke;
+          var app = document.getElementById('app');
+          if (ok && app && app.children.length) return; // boot normal : on se tait
+          if (!ok) {
+            var st = document.createElement('div');
+            st.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99999;font:12px Consolas,monospace;padding:6px 10px;border-radius:6px;background:rgba(90,16,32,.92);color:#ffd9d9';
+            st.textContent = 'API système absente — la fenêtre s\'est ouverte trop tôt.';
+            document.body.appendChild(st);
+            var rb = document.createElement('button');
+            rb.textContent = '⟳ Recharger la fenêtre';
+            rb.style.cssText = 'position:fixed;left:8px;top:40px;z-index:99999;padding:8px 14px;background:#d1232a;color:#fff;border:none;border-radius:6px;font:600 13px Segoe UI,sans-serif;cursor:pointer';
+            rb.onclick = function () { location.reload(); };
+            document.body.appendChild(rb);
+          }
+          // Auto-réparation : #app vide = le boot a été victime d'une course avec Vite
+          // (ré-optimisation des dépendances). Un rechargement suffit — on le fait tout seul.
+          if (app && app.children && !app.children.length) {
+            var alreadyRetried = false;
+            try { alreadyRetried = sessionStorage.getItem('aterre_boot_retry') === '1'; } catch (e) {}
+            if (!alreadyRetried) {
+              try { sessionStorage.setItem('aterre_boot_retry', '1'); } catch (e) {}
+              var p = document.createElement('div');
+              p.style.cssText = 'position:fixed;left:8px;top:40px;z-index:99999;font:12px Consolas,monospace;padding:6px 10px;border-radius:6px;background:rgba(90,16,32,.92);color:#ffd9d9';
+              p.textContent = 'Démarrage bloqué (course avec Vite) — rechargement automatique…';
+              document.body.appendChild(p);
+              setTimeout(function () { location.reload(); }, 900);
+            } else {
+              var p2 = document.createElement('div');
+              p2.style.cssText = 'position:fixed;left:8px;top:40px;z-index:99999;font:12px Consolas,monospace;padding:6px 10px;border-radius:6px;background:rgba(90,16,32,.92);color:#ffd9d9;max-width:60%';
+              var pending = performance.getEntriesByType('resource').filter(function (r) { return r.responseEnd === 0; });
+              p2.textContent = 'Démarrage toujours bloqué après rechargement. ' + (pending.length ? 'Modules en attente : ' + pending.slice(-3).map(function (r) { return r.name.split('/').pop(); }).join(', ') : 'Aucun module en attente — clique ⟳ Recharger ou Ctrl+R.');
+              var b = document.createElement('button');
+              b.textContent = '⟳ Recharger';
+              b.style.cssText = 'margin-left:10px;padding:4px 12px;background:#d1232a;color:#fff;border:none;border-radius:5px;font:600 12px Segoe UI;cursor:pointer';
+              b.onclick = function () { try { sessionStorage.removeItem('aterre_boot_retry'); } catch (e) {} location.reload(); };
+              p2.appendChild(b);
+              document.body.appendChild(p2);
+            }
+          }
+          try { sessionStorage.removeItem('aterre_boot_retry'); } catch (e) {}
+        }, 3000);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

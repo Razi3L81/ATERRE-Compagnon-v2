@@ -31,6 +31,64 @@
   --lv3: #ff3e5e;
 }
 
+/* Thèmes ajoutés (même mécanique de variables : aucun rendu à modifier) */
+.hud2-root[data-theme='amber'] {
+  --bg: rgba(20, 14, 5, .84);
+  --bg2: rgba(32, 23, 10, .84);
+  --line: rgba(255, 186, 66, .4);
+  --line2: rgba(255, 186, 66, .16);
+  --ink: #ffe9c9;
+  --dim: #a8824f;
+  --accent: #ffab2e;
+  --ok: #ffd685;
+  --ok-text: #b8e2a1;
+  --lv1: #ffe08a;
+  --lv2: #ffab2e;
+  --lv3: #ff5e3e;
+}
+.hud2-root[data-theme='verde'] {
+  --bg: rgba(6, 17, 13, .84);
+  --bg2: rgba(11, 28, 21, .84);
+  --line: rgba(66, 235, 170, .38);
+  --line2: rgba(66, 235, 170, .15);
+  --ink: #d9ffef;
+  --dim: #5ca88a;
+  --accent: #2effa4;
+  --ok: #8affd0;
+  --ok-text: #9ff3c8;
+  --lv1: #e8ff7a;
+  --lv2: #ffc95e;
+  --lv3: #ff4e6e;
+}
+.hud2-root[data-theme='violet'] {
+  --bg: rgba(13, 8, 22, .84);
+  --bg2: rgba(21, 13, 34, .84);
+  --line: rgba(180, 120, 255, .4);
+  --line2: rgba(180, 120, 255, .16);
+  --ink: #eadfff;
+  --dim: #8f7bb0;
+  --accent: #b46cff;
+  --ok: #d5b8ff;
+  --ok-text: #a9f0cf;
+  --lv1: #ffe08a;
+  --lv2: #ff9d5c;
+  --lv3: #ff4e88;
+}
+.hud2-root[data-theme='neige'] {
+  --bg: rgba(235, 240, 246, .88);
+  --bg2: rgba(245, 248, 252, .88);
+  --line: rgba(40, 60, 80, .4);
+  --line2: rgba(40, 60, 80, .15);
+  --ink: #17222e;
+  --dim: #62788e;
+  --accent: #d1232a;
+  --ok: #4d8ac2;
+  --ok-text: #1c6b3a;
+  --lv1: #b8860b;
+  --lv2: #d2691e;
+  --lv3: #c0392b;
+}
+
 .hud2-root {
   position: fixed;
   inset: 0;
@@ -66,6 +124,7 @@
 .hrow b { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
 .sub { font-size: 11px; color: var(--dim); margin-top: 3px; }
 .ok { color: var(--ok-text); }
+.rep-remain { color: var(--ok-text); font-weight: 700; }
 .big { font-size: 32px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: .02em; margin-top: 3px; }
 .big.sm { font-size: 28px; }
 .big .unit { font-size: 12px; color: var(--dim); margin-left: 5px; letter-spacing: .08em; }
@@ -195,3 +254,17 @@
 
 /* Note d'aide du panneau des propriétés. */
 .hud2-note { margin: 0 0 10px; padding: 6px 8px; font-size: 11px; line-height: 1.45; color: var(--dim); background: rgba(255,255,255,.04); border-left: 2px solid var(--accent); }
+
+/* ---------- réputation ---------- */
+.hw-rep .bar { height: 9px; background: rgba(255, 255, 255, .09); border: 1px solid var(--line2); margin-top: 5px; position: relative; }
+.hw-rep .bar i { display: block; height: 100%; background: var(--ok); box-shadow: 0 0 5px var(--ok); }
+
+/* ---------- valeurs figées (télémétrie silencieuse) ---------- */
+.hud2-root.tel-stale .hw { opacity: .45; filter: saturate(.4); transition: opacity .6s; }
+.hud2-root.tel-stale::after {
+  content: 'VALEURS FIGÉES — le jeu ne répond plus';
+  position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
+  font: 600 10px/1 var(--font, Bahnschrift, sans-serif); letter-spacing: .1em;
+  color: var(--warn, #fbbf24); background: rgba(0,0,0,.55); border: 1px solid rgba(251,191,36,.5);
+  border-radius: 4px; padding: 4px 8px; z-index: 9999;
+}

@@ -39,7 +39,7 @@ export interface WidgetInst {
   pos?: Partial<Record<Profile, { x: number; y: number }>>;
 }
 
-export type HudTheme = 'acier' | 'neon';
+export type HudTheme = 'acier' | 'neon' | 'amber' | 'verde' | 'violet' | 'neige';
 export interface Hud2 {
   v: 2;
   /** Index de l'écran (-1 = écran principal). */
@@ -111,6 +111,93 @@ export const loadHud2 = (): Hud2 => {
 };
 /** En mode démonstration (page de test sans le jeu), on reste sur la disposition par défaut. */
 export const loadHud2For = (demo: boolean): Hud2 => (demo ? defaultLayout() : loadHud2());
+
+/** Presets de HUD : dispositions prêtes par situation de jeu (modifiables après, comme tout HUD). */
+export type PresetId = 'complet' | 'combat' | 'minier' | 'transport' | 'minimal';
+export const HUD2_PRESETS: { id: PresetId; label: string; make: () => Hud2 }[] = [
+  {
+    id: 'complet', label: 'Complet (défaut)',
+    make: () => defaultLayout(),
+  },
+  {
+    id: 'combat', label: 'Combat',
+    make: (): Hud2 => ({
+      v: 2, monitor: -1, opacity: 1, onlyWhenGame: true, theme: 'acier', clickThrough: true,
+      widgets: [
+        make('status', 1.2, 1.6),
+        make('alerts', 1.2, 62, ['seat']),
+        make('gauge', 1.2, 78, ['seat'], { field: 'hull' }, 'ring'),
+        make('shields', 8, 66, ['seat']),
+        make('readout', 38, 66, ['seat'], { field: 'speed' }, 'big'),
+        make('weapons', 50, 84, ['seat']),
+        make('gauge', 66, 78, ['seat'], { field: 'h2_fuel' }, 'bar'),
+        make('readout', 66, 84, ['seat'], { field: 'g_current' }, 'mini'),
+        make('lamps', 78, 66, ['seat']),
+      ],
+    }),
+  },
+  {
+    id: 'minier', label: 'Minier',
+    make: (): Hud2 => ({
+      v: 2, monitor: -1, opacity: 1, onlyWhenGame: true, theme: 'amber', clickThrough: true,
+      widgets: [
+        make('status', 1.2, 1.6),
+        make('place', 1.2, 62, ['seat']),
+        make('gauge', 1.2, 78, ['seat'], { field: 'hull' }, 'ring'),
+        make('shields', 8, 66, ['seat']),
+        make('readout', 38, 66, ['seat'], { field: 'speed' }, 'big'),
+        make('gauge', 55, 78, ['seat'], { field: 'h2_fuel' }, 'bar'),
+        make('gauge', 55, 84, ['seat'], { field: 'qt_fuel' }, 'bar'),
+        make('quantum', 65, 84, ['seat']),
+        make('alerts', 81.5, 84, ['seat']),
+        make('hangar', 81.5, 1.6),
+      ],
+    }),
+  },
+  {
+    id: 'transport', label: 'Transport / Hauling',
+    make: (): Hud2 => ({
+      v: 2, monitor: -1, opacity: 1, onlyWhenGame: true, theme: 'acier', clickThrough: true,
+      widgets: [
+        make('place', 1.2, 1.6),
+        make('route', 1.2, 62, ['seat']),
+        make('gauge', 1.2, 78, ['seat'], { field: 'hull' }, 'ring'),
+        make('shields', 8, 66, ['seat']),
+        make('readout', 38, 66, ['seat'], { field: 'speed' }, 'big'),
+        make('gauge', 55, 78, ['seat'], { field: 'h2_fuel' }, 'bar'),
+        make('quantum', 65, 84, ['seat']),
+        make('power', 82, 84, ['seat']),
+        make('alerts', 81.5, 66, ['seat']),
+      ],
+    }),
+  },
+  {
+    id: 'minimal', label: 'Minimal',
+    make: (): Hud2 => ({
+      v: 2, monitor: -1, opacity: 1, onlyWhenGame: true, theme: 'acier', clickThrough: true,
+      widgets: [
+        make('place', 1.2, 1.6),
+        make('readout', 38, 66, ['seat'], { field: 'speed' }, 'big'),
+        make('gauge', 1.2, 78, ['foot', 'eva'], { field: 'health' }, 'ring'),
+        make('shields', 8, 66, ['seat']),
+      ],
+    }),
+  },
+];
+
+/** Export / partage : le HUD entier dans un fichier JSON. */
+export interface HudExport { app: 'aterre-hud'; kind: 'hud-layout'; exported: string; hud: Hud2 }
+export const exportHud = (cfg: Hud2): HudExport => ({ app: 'aterre-hud', kind: 'hud-layout', exported: new Date().toISOString(), hud: cfg });
+export const parseHudExport = (text: string): Hud2 => {
+  const j = JSON.parse(text) as Partial<HudExport> & Partial<Hud2>;
+  if (j.app === 'aterre-hud' && j.kind === 'hud-layout' && j.hud) {
+    const h = j.hud as Hud2;
+    if (!Array.isArray(h.widgets)) throw new Error('HUD sans widgets');
+    return h;
+  }
+  if (Array.isArray(j.widgets)) return j as Hud2;
+  throw new Error('fichier non reconnu comme un HUD ATERRE');
+};
 export const saveHud2 = (s: Hud2) => lsSet(HUD2_KEY, s);
 
 /** Le HUD v2 est-il activé ? (l'HUD classique 1.x reste disponible en secours) */

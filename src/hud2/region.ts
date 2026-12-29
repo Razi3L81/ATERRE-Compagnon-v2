@@ -24,6 +24,7 @@ export function startRegionWindow(root: HTMLElement) {
 
   let cfg: Hud2 = loadHud2();
   let lastTel: TelSnapshot | null = null;
+  let lastTelAt = 0;
   let gameOn = true;
   let profile: Profile | null = null;
 
@@ -70,6 +71,8 @@ export function startRegionWindow(root: HTMLElement) {
   const painted = new Map<string, string>();
   const paint = () => {
     if (root2.classList.contains('hidden')) return;
+    // Valeurs figées : connecté mais plus de trame depuis 4 s → on grise au lieu d'afficher du faux temps réel
+    root2.classList.toggle('tel-stale', !!lastTel && lastTel.status === 'connected' && lastTelAt > 0 && Date.now() - lastTelAt > 4000);
     const c = ctx();
     profile = currentProfile(lastTel);
     const ox = regionGeo ? regionGeo.x : 0;
@@ -219,7 +222,7 @@ export function startRegionWindow(root: HTMLElement) {
   // Sondage télémétrie démarré systématiquement — PAS dans le .then : si la chaîne
   // d'initialisation échouait, les widgets restaient à tirets pour toujours.
   startTelemetryPolling(250);
-  window.addEventListener('aterre-telemetry', () => { lastTel = lastTelemetry(); paint(); void fitRegion(); });
+  window.addEventListener('aterre-telemetry', () => { lastTel = lastTelemetry(); lastTelAt = Date.now(); paint(); void fitRegion(); });
   lastTel = lastTelemetry();
   paint();
   void loadMonitor().then(() => void recluster());

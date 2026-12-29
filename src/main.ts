@@ -3,10 +3,10 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
 import { Api } from './api';
 import { DEFAULT_REFERRAL_CODE, referralUrl } from './config';
-import { getCloseBehavior, loadKeys, setCloseBehavior, shortcutDefs } from './prefs';
+import { getCloseBehavior, loadKeys, loadMobiKeys, setCloseBehavior, shortcutDefs } from './prefs';
 import { autoCheckUpdate } from './updater';
 import { openSettings } from './settings';
-import { checkSite } from './site';
+import { checkSite, purgeCache } from './site';
 import { renderAgence } from './views/agence';
 import { renderLoaners } from './views/loaners';
 import { renderLoot } from './views/loot';
@@ -18,9 +18,11 @@ import { renderTrade } from './views/trade';
 import { renderTelemetry } from './views/telemetry';
 import { renderGameTools } from './views/gametools';
 import { renderScMiner } from './views/scminer';
+import { renderReputation } from './views/reputation';
 import { autoConnect, startTelemetryPolling } from './telemetry';
+import { startAlerts } from './alerts';
 import { renderFrame } from './views/frame';
-import { loadVisibleModules } from './modules';
+import { cachedModules, loadVisibleModules } from './modules';
 import { AppModule } from './api';
 import { startOverlay2 } from './hud2/overlay2';
 import { startRegionWindow, isRegionLabel } from './hud2/region';
@@ -80,6 +82,7 @@ async function show(view: ViewId, shell: { content: HTMLElement; nav: HTMLElemen
     case 'gametools': await renderGameTools(c); break;
     case 'scminer': await renderScMiner(c); break;
     case 'agence': renderAgence(c); break;
+    case 'reputation': renderReputation(c); break;
     default: c.replaceChildren(h('p', { class: 'muted' }, 'Ce module n’est pas encore disponible dans cette version de l’application. Mets l’app à jour.'));
   }
 }
@@ -87,7 +90,11 @@ async function show(view: ViewId, shell: { content: HTMLElement; nav: HTMLElemen
 function buildNav(shell: { content: HTMLElement; nav: HTMLElement }) {
   shell.nav.replaceChildren();
   for (const m of modules) {
-    shell.nav.append(h('button', { class: `navbtn${m.id === current ? ' active' : ''}`, type: 'button', 'data-view': m.id, onclick: () => void show(m.id, shell) }, m.label + (m.type === 'link' ? ' ↗' : '')));
+    // Séparateurs et titres de section : définis dans Réglages → ATERRE Compagnon (site),
+    // affichés tels quels dans la barre latérale, non masquables ni cliquables.
+    if (m.type === 'separator') { shell.nav.append(h('div', { class: 'navsep' })); continue; }
+    if (m.type === 'heading') { shell.nav.append(h('div', { class: 'navhead' }, m.label || '')); continue; }
+    shell.nav.append(h('button', { class: `navbtn${m.id === current ? ' active' : ''}`, type: 'button', 'data-view': m.id, onclick: () => void show(m.id, shell) }, (m.label || m.id) + (m.type === 'link' ? ' ↗' : '')));
   }
 }
 
@@ -109,45 +116,83 @@ function askClose() {
 }
 
 function installCloseHandler() {
-  void getCurrentWindow().onCloseRequested((event) => {
-    event.preventDefault();
-    const b = getCloseBehavior();
-    if (b === 'quit') void invoke('quit_app');
-    else if (b === 'tray') void invoke('hide_main');
-    else askClose();
-  });
+  // getCurrentWindow() lève si l'API Tauri n'est pas encore injectée (démarrage de WebView2,
+  // fenêtre ouverte avant l'IPC) : dans ce cas on réessaie, mais on ne bloque jamais l'affichage.
+  const tryInstall = (attempt = 0) => {
+    try {
+      void getCurrentWindow().onCloseRequested((event) => {
+        event.preventDefault();
+        const b = getCloseBehavior();
+        if (b === 'quit') void invoke('quit_app');
+        else if (b === 'tray') void invoke('hide_main');
+        else askClose();
+      });
+    } catch {
+      if (attempt < 40) setTimeout(() => tryInstall(attempt + 1), 250);
+    }
+  };
+  tryInstall();
 }
 
 async function startMain() {
-  const navEl = h('nav', { class: 'mainnav' });
+  const navEl = h('nav', { class: 'sidenav' });
   const content = h('main', { class: 'content' });
   const shell = { content, nav: navEl };
-  modules = await loadVisibleModules();
+  // Affichage immédiat avec le dernier menu connu (cache local) — la réponse du site
+  // n'est plus bloquante : un site lent ou injoignable ne doit pas laisser la fenêtre blanche.
+  modules = cachedModules();
   if (!modules.some((m) => m.id === current && m.type !== 'link')) current = modules.find((m) => m.type !== 'link')?.id ?? 'loot';
   buildNav(shell);
   const hud = h('button', { class: 'btn small', type: 'button', title: 'Afficher / masquer le HUD', onclick: () => void invoke('toggle_overlay').catch(() => undefined) }, 'HUD');
   const cog = h('button', { class: 'btn small', type: 'button', title: 'Réglages', 'aria-label': 'Réglages', onclick: () => openSettings('general') }, '⚙ Réglages');
+  // Barre latérale permanente (option 5) : logo en tête, modules en colonne, HUD/Réglages en bas.
+  // Aucune limite de largeur de fenêtre : la liste défile si elle grandit au-delà de la hauteur.
+  const sidebar = h('aside', { class: 'sidebar' },
+    h('img', { class: 'logo', src: '/assets/logo.png', alt: 'ATERRE — Agence Tout Risque' }),
+    navEl,
+    h('div', { class: 'sidefoot' }, hud, cog),
+  );
   root.append(
     referralBar(),
-    h('header', { class: 'topbar' }, h('img', { class: 'logo', src: '/assets/logo.png', alt: 'ATERRE — Agence Tout Risque' }), navEl, hud, cog),
-    content,
+    h('div', { class: 'shell' }, sidebar, content),
   );
   nav.addEventListener('go', (e) => void show((e as CustomEvent<ViewId>).detail, shell));
+  const applyModules = (list: AppModule[]) => {
+    modules = list;
+    if (!modules.some((m) => m.id === current && m.type !== 'link')) { current = modules.find((m) => m.type !== 'link')?.id ?? 'loot'; void show(current, shell); }
+    buildNav(shell);
+  };
   nav.addEventListener('modules', () => {
-    void loadVisibleModules().then((list) => {
-      modules = list;
-      if (!modules.some((m) => m.id === current && m.type !== 'link')) { current = modules.find((m) => m.type !== 'link')?.id ?? 'loot'; void show(current, shell); }
-      buildNav(shell);
-    });
+    void loadVisibleModules().then(applyModules);
+  });
+  // Rafraîchit le menu depuis le site en arrière-plan (4 s max), sans retarder l'affichage.
+  void loadVisibleModules().then((list) => {
+    applyModules(list);
+    console.info(`[boot] menu du site appliqué (${list.length} modules) à ${Math.round(performance.now() - startedAt)} ms`);
   });
 
+  // Mise en page du menu modifiée sur le site (Réglages → ATERRE Compagnon) :
+  // rechargée dès le retour de focus sur la fenêtre, sans attendre l'expiration du cache.
+  let lastMenuRefresh = 0;
+  window.addEventListener('focus', () => {
+    const now = Date.now();
+    if (now - lastMenuRefresh < 5000) return;
+    lastMenuRefresh = now;
+    purgeCache('modules');
+    nav.dispatchEvent(new Event('modules'));
+  });
+
+  // L'affichage d'abord : aucun appel système ne doit pouvoir empêcher l'UI de se montrer.
   installCloseHandler();
+  await show(current, shell);
   startAlertLoop();
   startTelemetryPolling(1000);
+  startAlerts();
   void autoConnect();
 
   // Raccourcis choisis par l'utilisateur
   void invoke('set_shortcuts', { shortcuts: shortcutDefs(loadKeys()) }).catch((e) => toast(String(e), 8000));
+  void invoke('set_mobi_keys', { cfg: loadMobiKeys() }).catch((e) => toast(`Touches mobiglas : ${e}`, 8000));
 
   // Les pages embarquées (SC Miner, Verse Time) demandent à ouvrir leurs liens dans le navigateur
   window.addEventListener('message', (e) => {
@@ -155,8 +200,6 @@ async function startMain() {
     const d = e.data as { type?: string; url?: string } | null;
     if (d?.type === 'open-external' && d.url) void openExternal(d.url);
   });
-
-  await show(current, shell);
 
   // Splashscreen : on le garde au moins ~1,8 s pour qu'il reste lisible
   const wait = Math.max(0, 1800 - (performance.now() - startedAt));

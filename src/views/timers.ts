@@ -1,5 +1,7 @@
 import { Api } from '../api';
-import { clear, fmtCountdown, h } from '../util';
+import { clear, fmtCountdown, h, toast } from '../util';
+import { authHeader, getUser } from '../auth';
+import { accountModal } from './wikelo';
 import {
   TIMER_DEFAULTS, TIMER_TABS, getHangarEpoch, hangarState, loadTimers, notify, saveTimers, setHangarEpoch, vaultInfo,
 } from '../timers/engine';
@@ -85,13 +87,36 @@ export async function renderTimers(container: HTMLElement) {
   /* ---------- Vault ---------- */
   const vaultTime = h('div', { class: 'big' }, '—');
   const vaultState = h('div', { class: 'muted' }, 'Timer non lancé');
+  const shareBtn = h('button', { class: 'btn', type: 'button', title: 'Publier la prochaine ouverture sur le site : tous les membres la verront' }, '⇧ Partager avec l’org');
   const vaultBox = h('section', { class: 'panel' },
     h('h2', {}, 'Porte du Vault'), h('div', { class: 'muted small' }, `Ruin Station · Ghost Arena. Ouverte ${TIMER_DEFAULTS.vaultOpenSec} s toutes les ${TIMER_DEFAULTS.vaultPeriodMin} min ; lumières bleues ${TIMER_DEFAULTS.vaultWarnSec} s avant. Clique dès que tu la vois s’ouvrir.`),
     vaultTime, vaultState,
     h('div', { class: 'toolbar' },
       h('button', { class: 'btn primary', type: 'button', onclick: () => startVault() }, 'La porte vient de s’ouvrir'),
+      shareBtn,
       h('button', { class: 'btn', type: 'button', onclick: () => { const t = loadTimers(); t.vault = null; saveTimers(t); } }, 'Arrêter')),
   );
+  shareBtn.addEventListener('click', () => {
+    const t = loadTimers();
+    if (!t.vault) { toast('Lance d’abord le timer du Vault (clique quand la porte s’ouvre).'); return; }
+    const share = async () => {
+      const auth = await authHeader();
+      if (!auth) { toast('Aucun compte connecté.'); return; }
+      const now = Date.now();
+      const v = vaultInfo(t.vault!.anchor, t.vault!.period * 1000, now);
+      const open = v.state === 'open';
+      try {
+        await Api.publishSharedTimer(
+          { type: 'vault', label: open ? 'Vault OUVERT — fermeture' : 'Vault — prochaine ouverture', ends_at: Math.round((now + v.ms) / 1000) },
+          auth,
+        );
+        toast('Partagé avec l’org : tout le monde voit le compte à rebours.');
+        void refreshOrg();
+      } catch (e) { toast(`Échec du partage : ${e instanceof Error ? e.message : String(e)}`); }
+    };
+    if (!getUser()) accountModal(() => void share());
+    else void share();
+  });
 
   /* ---------- Compteurs (imprimantes, compboards, grotte) ---------- */
   const tabs = h('nav', { class: 'subtabs' });
@@ -115,6 +140,47 @@ export async function renderTimers(container: HTMLElement) {
   };
   drawGroups();
 
+  /* ---------- Timers de l'org (partagés via le site) ---------- */
+  const orgList = h('div', { class: 'cd-list' });
+  const orgBox = h('section', { class: 'panel wide' },
+    h('h2', {}, 'Timers de l’org'),
+    h('div', { class: 'muted small' }, 'Partagés par les membres via le site (plugin ATERRE – Timers). Rafraîchis automatiquement toutes les 60 s.'),
+    orgList,
+    h('div', { class: 'toolbar' }, h('button', { class: 'btn small', type: 'button', onclick: () => void refreshOrg() }, '⇩ Rafraîchir maintenant')),
+  );
+  let orgTimers: import('../api').SharedTimer[] = [];
+  let orgOffset = 0; // décalage horloge locale ↔ serveur (ms)
+  const refreshOrg = async () => {
+    try {
+      const d = await Api.sharedTimers();
+      orgTimers = d.timers ?? [];
+      orgOffset = Date.now() - d.server_time * 1000;
+      paintOrg();
+    } catch { /* site injoignable : on garde l'affichage actuel */ }
+  };
+  const paintOrg = () => {
+    clear(orgList);
+    if (!orgTimers.length) { orgList.append(h('p', { class: 'muted small' }, 'Aucun timer partagé pour le moment. Lance le Vault et clique « ⇧ Partager avec l’org ».')); return; }
+    const now = Date.now() - orgOffset;
+    for (const t of orgTimers) {
+      const left = t.ends_at * 1000 - now;
+      const icon = t.type === 'vault' ? '🗝' : '📅';
+      orgList.append(h('div', { class: 'row-line', 'data-timer-id': t.id },
+        h('span', {}, `${icon} ${t.label} — `), h('b', {}, left > 0 ? fmtCountdown(left) : 'terminé'),
+        h('span', { class: 'muted small' }, `par ${t.author}`),
+        h('button', {
+          class: 'btn small', type: 'button', title: 'Retirer ce timer du site',
+          onclick: async () => {
+            const auth = await authHeader();
+            if (!auth) { toast('Connecte-toi avec ton compte ATERRE pour retirer un timer.'); return; }
+            try { await Api.removeSharedTimer(t.id, auth); void refreshOrg(); } catch (e) { toast(`Retrait refusé : ${e instanceof Error ? e.message : String(e)}`); }
+          },
+        }, '✕')));
+    }
+  };
+  void refreshOrg();
+  const orgLoop = window.setInterval(() => { if (!document.body.contains(page)) { window.clearInterval(orgLoop); return; } void refreshOrg(); }, 60_000);
+
   const countersBox = h('section', { class: 'panel wide' }, h('h2', {}, 'Timers à lancer'), tabs, groupsBox, h('h4', {}, 'Timers actifs'), active);
   page.append(
     h('header', { class: 'view-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Pyro · zones contestées'), h('h1', {}, 'Timers & HUD'),
@@ -122,7 +188,7 @@ export async function renderTimers(container: HTMLElement) {
       h('div', { class: 'head-actions' },
         h('button', { class: 'btn primary', type: 'button', onclick: async () => { try { const v = await invoke<boolean>('toggle_overlay'); status.textContent = v ? 'HUD affiché.' : 'HUD masqué.'; } catch (e) { status.textContent = String(e); } } }, 'Afficher / masquer le HUD'),
         h('button', { class: 'btn', type: 'button', onclick: () => openSettings('hud') }, 'Réglages du HUD'))),
-    status, h('div', { class: 'grid-2' }, hgBox, vaultBox), countersBox,
+    status, h('div', { class: 'grid-2' }, hgBox, vaultBox), orgBox, countersBox,
   );
 
   const paint = () => {
@@ -140,7 +206,17 @@ export async function renderTimers(container: HTMLElement) {
       vaultTime.textContent = fmtCountdown(v.ms);
       vaultState.textContent = v.state === 'open' ? 'OUVERTE : entre maintenant !' : v.state === 'warn' ? 'Lumières bleues : ouverture imminente' : 'Fermée : prochaine ouverture dans';
       vaultBox.className = `panel vault-${v.state}`;
-    } else { vaultTime.textContent = '—'; vaultState.textContent = 'Timer non lancé'; vaultBox.className = 'panel'; }
+      shareBtn.disabled = false;
+    } else { vaultTime.textContent = '—'; vaultState.textContent = 'Timer non lancé'; vaultBox.className = 'panel'; shareBtn.disabled = true; }
+    // Comptes à rebours de l'org : mis à jour chaque seconde entre les rafraîchissements.
+    for (const row of orgList.querySelectorAll('.row-line')) {
+      const id = (row as HTMLElement).dataset.timerId;
+      const t2 = orgTimers.find((x) => x.id === id);
+      if (!t2) continue;
+      const left = t2.ends_at * 1000 - (now - orgOffset);
+      const b = row.querySelector('b');
+      if (b) b.textContent = left > 0 ? fmtCountdown(left) : 'terminé';
+    }
     clear(active);
     const ids = Object.keys(t.cd);
     if (!ids.length) active.append(h('p', { class: 'muted small' }, 'Aucun timer actif.'));

@@ -1,10 +1,12 @@
 import { fmtCountdown } from '../util';
 import { getHangarEpoch, hangarState, loadTimers, startVault, vaultInfo } from '../timers/engine';
-import { loadRoute } from '../route';
+import { loadRoute, runsStats } from '../route';
 import type { TelField, TelSnapshot } from '../telemetry';
 import { type Category, levelOf, type Profile, type WidgetInst } from './model';
 
 /* Catalogue des widgets du HUD 2.0. Chaque widget rend du HTML sûr (tout texte externe passe par esc()). */
+
+import { repState } from '../reputation';
 
 export interface WidgetCtx {
   tel: TelSnapshot | null;
@@ -202,6 +204,18 @@ export const DEFS: WidgetDef[] = [
     },
   },
   {
+    type: 'reputation', label: 'Réputation', category: 'aterre', needsTel: false,
+    render: (i, _c) => {
+      const st = repState(i.opts.faction || undefined);
+      if (!st) return panel('hw-w', `${row('RÉPUTATION', 'non configurée')}`, 200);
+      const pct = Math.round(st.frac * 100);
+      const prog = st.maxed
+        ? `<div class="obj"><span class="lab">RANG MAXIMAL</span><span class="ok">✦ ${esc(st.rank.name)}</span></div>`
+        : `<div class="bar"><i style="width:${pct}%"></i></div><div class="sub"><span class="rep-remain">🎯 ${st.remaining.toLocaleString('fr-FR')} pts restants</span> → ${esc(st.next!.name)} · ${pct} %</div>`;
+      return panel('hw-rep', `<div class="lab">RÉPUTATION — ${esc(st.faction.name.toUpperCase())}</div><div class="big sm">${esc(st.rank.name)}</div><div class="sub">${st.faction.points.toLocaleString('fr-FR')} pts${st.rankCount ? ` · rang ${st.rankIndex + 1}/${st.rankCount}` : ''}</div>${prog}`, 230);
+    },
+  },
+  {
     type: 'vault', label: 'Porte du Vault', category: 'aterre', needsTel: false,
     render: (_i, c) => {
       const t = loadTimers();
@@ -240,6 +254,13 @@ export const DEFS: WidgetDef[] = [
       return panel('hw-r', `<div class="lab">ROUTE · ${esc(plan.commodity)}</div>${body}<button class="hbtn" data-act="route-next">Étape suivante ▶ <small>${esc(c.routeKey)}</small></button>`, 240);
     },
   },
+  {
+    type: 'runs', label: 'My Runs (profits)', category: 'aterre', needsTel: false,
+    render: (_i, c) => {
+      const st = c.demo ? { today: 94_500, todayCount: 2, profit: 1_240_000, count: 7, week: 310_000 } : runsStats();
+      return panel('hw-runs', `<div class="lab">MY RUNS</div><div class="big sm">+${nf0.format(st.today)} aUEC</div><div class="sub">aujourd'hui · ${st.todayCount} run${st.todayCount > 1 ? 's' : ''}</div>${row('Semaine', `${nf0.format(st.week)} aUEC`)}${row('Depuis toujours', `${nf0.format(st.profit)} aUEC`)}`, 220);
+    },
+  },
 ];
 
 export const WIDGETS: Record<string, WidgetDef> = Object.fromEntries(DEFS.map((d) => [d.type, d]));
@@ -276,6 +297,7 @@ export const PRESETS: Preset[] = [
   { label: 'Serveur & shard', category: 'systemes', type: 'server', profiles: ALLP },
   { label: 'Mode & poste', category: 'systemes', type: 'status', profiles: SEAT },
   { label: 'Lieu & contrat', category: 'aterre', type: 'place', profiles: ALLP },
+  { label: 'Réputation', category: 'aterre', type: 'reputation', profiles: ALLP },
   { label: 'Hangar exécutif', category: 'aterre', type: 'hangar', profiles: ALLP },
   { label: 'Porte du Vault', category: 'aterre', type: 'vault', profiles: ALLP },
   { label: 'Timers actifs', category: 'aterre', type: 'timers', profiles: ALLP },

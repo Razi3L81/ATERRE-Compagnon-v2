@@ -21,6 +21,11 @@ export function purgeCaches() {
   for (const k of Object.keys(localStorage)) if (k.startsWith('aterre_cache_')) localStorage.removeItem(k);
 }
 
+/** Purge une seule entrée de cache (ex. 'modules' pour recharger le menu du site). */
+export function purgeCache(key: string) {
+  localStorage.removeItem(`aterre_cache_${key}`);
+}
+
 /** Interroge le site : liste des plugins ATERRE actifs. Si quelque chose a changé, les données en cache sont rafraîchies. */
 export async function checkSite(): Promise<{ plugins: SitePlugin[]; changed: boolean } | null> {
   try {

@@ -73,7 +73,7 @@ function save() {
 
 let paintSync: () => void = () => undefined;
 
-function accountModal(onDone: () => void) {
+export function accountModal(onDone: () => void) {
   const user = h('input', { type: 'text', placeholder: 'Identifiant WordPress', autocomplete: 'username' });
   const pass = h('input', { type: 'password', placeholder: 'Mot de passe d’application', autocomplete: 'off' });
   const msg = h('p', { class: 'muted small' });

@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: ATERRE – App Bridge (ATERRE Compagnon)
- * Description: Passerelle REST pour l'application Windows ATERRE Compagnon : calage du Hangar exécutif, code de parrainage, liste des plugins ATERRE actifs, choix des modules envoyés à l'app (Réglages → ATERRE Compagnon), passerelle Trade Route, métadonnées Loot (catégories, compteurs, lieux) et synchronisation de la progression Wikelo.
- * Version: 1.7.0
+ * Description: Passerelle REST pour l'application Windows ATERRE Compagnon : calage du Hangar exécutif, code de parrainage, liste des plugins ATERRE actifs, choix et mise en page des modules envoyés à l'app (Réglages → ATERRE Compagnon : ordre au glisser-déposer, séparateurs, titres de section), passerelle Trade Route, métadonnées Loot (catégories, compteurs, lieux) et synchronisation de la progression Wikelo.
+ * Version: 1.8.0
  * Requires PHP: 7.4
  * Author: ATERRE
  * License: GPL-2.0-or-later

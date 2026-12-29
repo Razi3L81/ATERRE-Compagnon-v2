@@ -3,8 +3,10 @@ mod hud_windows;
 mod hotkeys;
 mod gametools;
 mod gametools_core;
+mod screenshots;
 mod telemetry;
 mod telemetry_core;
+mod stream_server;
 
 use keyring::Entry;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +20,123 @@ const SERVICE_NAME: &str = "fr.aterre.compagnon";
 
 /// true = le HUD laisse passer les clics vers Star Citizen
 pub(crate) static CLICK_THROUGH: AtomicBool = AtomicBool::new(true);
+
+/// Mobiglas ouvert (détecté par F1/F2/F11/Échap et boutons manette quand Star Citizen est au premier plan)
+static MOBI_OPEN: AtomicBool = AtomicBool::new(false);
+/// Le HUD était visible à l'ouverture du mobiglas : le réafficher à sa fermeture
+static MOBI_HID_HUD: AtomicBool = AtomicBool::new(false);
+/// Capture en cours (réglages) : horodatage du début de capture (0 = off) — expire automatiquement
+/// après 20 s pour que le détecteur de mobiglas ne reste jamais en pause.
+static MOBI_CAPTURE_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn mobi_capture_active() -> bool {
+    let at = MOBI_CAPTURE_AT.load(Ordering::Relaxed);
+    at != 0 && std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64 - at < 20_000).unwrap_or(false)
+}
+
+/// Touches écoutées pour le mobiglas : codes VK clavier + boutons manette/joystick (gilrs).
+struct MobiKeys(Mutex<(Vec<u16>, Vec<gilrs::Button>)>);
+
+#[derive(Clone, serde::Deserialize)]
+struct MobiKeysCfg { kb: Vec<String>, pad: Vec<String> }
+
+fn pad_button_from_name(n: &str) -> Option<gilrs::Button> {
+    use gilrs::Button as B;
+    Some(match n.to_ascii_uppercase().as_str() {
+        "SOUTH" | "A" | "CROSS" => B::South,
+        "EAST" | "B" | "CIRCLE" => B::East,
+        "NORTH" | "X" | "SQUARE" => B::North,
+        "WEST" | "Y" | "TRIANGLE" => B::West,
+        "LT" | "LEFTTRIGGER" => B::LeftTrigger,
+        "LT2" | "LEFTTRIGGER2" => B::LeftTrigger2,
+        "RT" | "RIGHTTRIGGER" => B::RightTrigger,
+        "RT2" | "RIGHTTRIGGER2" => B::RightTrigger2,
+        "SELECT" | "BACK" | "SHARE" => B::Select,
+        "START" | "OPTIONS" => B::Start,
+        "MODE" | "GUIDE" => B::Mode,
+        "L3" | "LEFTTHUMB" => B::LeftThumb,
+        "R3" | "RIGHTTHUMB" => B::RightThumb,
+        "DPADUP" => B::DPadUp,
+        "DPADDOWN" => B::DPadDown,
+        "DPADLEFT" => B::DPadLeft,
+        "DPADRIGHT" => B::DPadRight,
+        _ => return None,
+    })
+}
+
+fn pad_button_name(b: gilrs::Button) -> &'static str {
+    use gilrs::Button as B;
+    match b {
+        B::South => "South", B::East => "East", B::North => "North", B::West => "West",
+        B::LeftTrigger => "LeftTrigger", B::LeftTrigger2 => "LeftTrigger2",
+        B::RightTrigger => "RightTrigger", B::RightTrigger2 => "RightTrigger2",
+        B::Select => "Select", B::Start => "Start", B::Mode => "Mode",
+        B::LeftThumb => "LeftThumb", B::RightThumb => "RightThumb",
+        B::DPadUp => "DpadUp", B::DPadDown => "DpadDown", B::DPadLeft => "DpadLeft", B::DPadRight => "DpadRight",
+        _ => "Unknown",
+    }
+}
+
+#[tauri::command]
+fn set_mobi_keys(app: AppHandle, cfg: MobiKeysCfg) {
+    let vks: Vec<u16> = cfg.kb.iter().filter_map(|k| hotkeys::vk_from_name(k)).collect();
+    let pads: Vec<gilrs::Button> = cfg.pad.iter().filter_map(|b| pad_button_from_name(b)).collect();
+    if let Ok(mut s) = app.state::<MobiKeys>().0.lock() {
+        *s = (vks, pads);
+    }
+}
+
+#[tauri::command]
+fn set_mobi_capture(active: bool) {
+    let ms = if active { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) } else { 0 };
+    MOBI_CAPTURE_AT.store(ms, Ordering::Relaxed);
+}
+
+/// Fenêtre Star Citizen au premier plan ? (titre de fenêtre, sans lecture mémoire)
+#[cfg(windows)]
+pub(crate) fn is_star_citizen_foreground() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), 64);
+        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        title.contains("Star Citizen")
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_star_citizen_foreground() -> bool {
+    false
+}
+
+/// Masque le HUD (overlay + fenêtres de widgets) quand le mobiglas s'ouvre,
+/// le réaffiche à sa fermeture — sauf si l'utilisateur l'avait caché lui-même.
+fn mobi_apply(app: &AppHandle, open: bool) {
+    let win = match overlay(app) {
+        Ok(w) => w,
+        Err(_) => return,
+    };
+    if open {
+        let visible = win.is_visible().unwrap_or(false);
+        MOBI_HID_HUD.store(visible, Ordering::Relaxed);
+        if visible {
+            let _ = win.hide();
+            for (label, w) in app.webview_windows() {
+                if label.starts_with("hudr-") {
+                    let _ = w.hide();
+                }
+            }
+        }
+    } else if MOBI_HID_HUD.swap(false, Ordering::Relaxed) {
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_ignore_cursor_events(CLICK_THROUGH.load(Ordering::Relaxed));
+        let _ = app.emit_to("overlay", "hud2-cfg-changed", ());
+    }
+}
 
 #[derive(Clone)]
 struct KeyEntry {
@@ -34,6 +153,9 @@ struct Keys {
 
 static FIRED: std::sync::OnceLock<Mutex<std::collections::HashMap<String, std::time::Instant>>> =
     std::sync::OnceLock::new();
+
+/// Instant du lancement de l'app : chronomètre le démarrage jusqu'à app_ready.
+static BOOT_AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// Un même appui peut être vu par le raccourci système ET par la lecture du clavier : on ne déclenche qu'une fois.
 fn should_fire(action: &str) -> bool {
@@ -89,8 +211,62 @@ fn dispatch(app: &AppHandle, action: &str, via_poll: bool) {
 fn start_key_poller(app: AppHandle) {
     std::thread::spawn(move || {
         let mut down: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut mobi_kb: std::collections::HashSet<u16> = std::collections::HashSet::new();
+        let mut mobi_pad: std::collections::HashSet<gilrs::Button> = std::collections::HashSet::new();
+        // Manettes / joysticks (XInput et compatibles) : si aucun périphérique ou échec d'init,
+        // la détection clavier continue de fonctionner normalement.
+        let mut gil = gilrs::Gilrs::new().ok();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(25));
+
+            // Événements manette/joystick : appuis (bord montant) relayés aux réglages (capture)
+            // et utilisés par le détecteur de mobiglas.
+            let mut pad_pressed: std::collections::HashSet<gilrs::Button> = std::collections::HashSet::new();
+            if let Some(g) = gil.as_mut() {
+                while let Some(ev) = g.next_event() {
+                    if let gilrs::EventType::ButtonPressed(b, _) = ev.event {
+                        let name = pad_button_name(b);
+                        let _ = app.emit_to("main", "mobi-pad", name);
+                        if name != "Unknown" {
+                            pad_pressed.insert(b);
+                        }
+                    }
+                }
+            }
+
+            // Mobiglas : F1/F2/F11 (par défaut, modifiable) basculent, Échap ferme, boutons manette basculent.
+            // Uniquement quand Star Citizen est au premier plan (sinon le F1/F2 du navigateur ou d'une
+            // autre appli déclencherait le HUD) et hors capture (réglages).
+            if !mobi_capture_active() && is_star_citizen_foreground() {
+                let (vks, pads) = match app.state::<MobiKeys>().0.lock() {
+                    Ok(s) => s.clone(),
+                    Err(_) => (Vec::new(), Vec::new()),
+                };
+                for vk in vks {
+                    let pressed = hotkeys::vk_down(vk);
+                    if pressed && mobi_kb.insert(vk) {
+                        let open = if vk == 0x1B { false } else { !MOBI_OPEN.load(Ordering::Relaxed) };
+                        MOBI_OPEN.store(open, Ordering::Relaxed);
+                        mobi_apply(&app, open);
+                    } else if !pressed {
+                        mobi_kb.remove(&vk);
+                    }
+                }
+                for b in pads {
+                    if pad_pressed.contains(&b) && mobi_pad.insert(b) {
+                        let open = !MOBI_OPEN.load(Ordering::Relaxed);
+                        MOBI_OPEN.store(open, Ordering::Relaxed);
+                        mobi_apply(&app, open);
+                    } else if !pad_pressed.contains(&b) {
+                        mobi_pad.remove(&b);
+                    }
+                }
+            } else if mobi_capture_active() {
+                // Pendant la capture dans les réglages : on n'interprète pas les touches
+                mobi_kb.clear();
+                mobi_pad.clear();
+            }
+
             let entries: Vec<(String, hotkeys::Combo)> = {
                 let state = app.state::<AppKeys>();
                 let keys = match state.0.lock() {
@@ -265,6 +441,9 @@ fn default_shortcuts() -> Vec<ShortcutDef> {
 
 #[tauri::command]
 fn app_ready(app: AppHandle) {
+    if let Some(t) = BOOT_AT.get() {
+        println!("[boot] interface prête en {:?}", t.elapsed());
+    }
     finish_splash(&app);
 }
 
@@ -394,6 +573,7 @@ fn delete_wp_token(username: String) -> Result<(), String> {
 }
 
 pub fn run() {
+    let _ = BOOT_AT.set(std::time::Instant::now());
     // En cas de plantage, le message est écrit dans %TEMP%\aterre-compagnon-crash.log
     std::panic::set_hook(Box::new(|info| {
         let _ = std::fs::write(
@@ -404,6 +584,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppKeys(Mutex::new(Keys::default())))
+        .manage(MobiKeys(Mutex::new((vec![0x70, 0x71, 0x7A, 0x1B], Vec::new())))) // F1, F2, F11, Échap
         .manage(telemetry::TelemetryState::default())
         // Un seul compagnon : un second lancement réaffiche et active la fenêtre existante.
         // Ce plugin DOIT être enregistré en premier (il vérifie le verrou avant tout le reste).
@@ -498,6 +679,7 @@ pub fn run() {
 
             // Un seul flux de télémétrie pour toutes les fenêtres (sinon le thread UI sature).
             crate::telemetry::start_telemetry_broadcast(handle.clone());
+            crate::stream_server::start_stream_server(handle.clone());
 
             // Star Citizen peut se replacer au-dessus du HUD : on réaffirme « toujours au premier plan » toutes les 2 s.
             let keeper = app.handle().clone();
@@ -532,8 +714,11 @@ pub fn run() {
             set_overlay_geometry,
             place_overlay,
             set_shortcuts,
+            set_mobi_keys,
+            set_mobi_capture,
             diag::hotkey_diag,
             diag::relaunch_as_admin,
+            screenshots::latest_screenshot,
             save_wp_token,
             get_wp_token,
             delete_wp_token,

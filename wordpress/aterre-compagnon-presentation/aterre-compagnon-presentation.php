@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: ATERRE – Compagnon (présentation & téléchargement)
- * Description: Bloc de présentation de l'application ATERRE Compagnon (Star Citizen) : texte éditable, lien Microsoft Store, liens GitHub/GitLab (optionnels) et boutons des boutiques Linux (Flathub, Snap…). Utilisation : shortcode [aterre_compagnon] ou réglages dans Réglages → ATERRE Compagnon.
- * Version: 1.0.0
+ * Plugin Name: ATERRE – Compagnon Releases
+ * Description: Bloc de présentation de l'application ATERRE Compagnon (Star Citizen) : texte éditable, lien Microsoft Store, liens GitHub/GitLab (optionnels) et boutons des boutiques Linux (Flathub, Snap…). Utilisation : shortcode [aterre_compagnon] ou réglages dans Réglages → ATERRE Compagnon – Releases.
+ * Version: 1.1.0
  * Requires PHP: 7.4
  * Author: ATERRE
  * License: GPL-2.0-or-later

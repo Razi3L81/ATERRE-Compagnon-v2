@@ -1,6 +1,6 @@
 <?php
 /**
- * Réglages : Réglages → ATERRE Compagnon.
+ * Réglages : Réglages → ATERRE Compagnon – Releases.
  * Tout est éditable depuis l'admin ; le shortcode [aterre_compagnon] peut surcharger chaque valeur.
  */
 if (!defined('ABSPATH')) exit;
@@ -49,8 +49,8 @@ function aterre_cp_linux_items(string $raw): array {
 
 add_action('admin_menu', function () {
     add_options_page(
-        'ATERRE Compagnon — Présentation',
-        'ATERRE Compagnon',
+        'ATERRE Compagnon – Releases',
+        'ATERRE Compagnon – Releases',
         'manage_options',
         'aterre-compagnon-pres',
         'aterre_cp_render_settings'
@@ -83,7 +83,7 @@ function aterre_cp_render_settings() {
     $v = aterre_cp_get();
     ?>
     <div class="wrap">
-        <h1>ATERRE Compagnon — présentation</h1>
+        <h1>ATERRE Compagnon – Releases</h1>
         <p class="description">Contenu affiché par le shortcode <code>[aterre_compagnon]</code> (insérable dans n'importe quelle page).
             Laisser un lien vide masque le bouton correspondant.</p>
         <form method="post" action="options.php">

@@ -45,6 +45,12 @@ export async function sendJson<T>(path: string, body: unknown, headers: Record<s
   return (await res.json()) as T;
 }
 
+export async function deleteJson<T>(path: string, headers?: Record<string, string>): Promise<T> {
+  const res = await request(path, { method: 'DELETE', headers });
+  if (!res.ok) throw new ApiError(`Erreur ${res.status} sur ${path}`, res.status);
+  return (await res.json()) as T;
+}
+
 /** Réseau d'abord ; en cas d'échec, dernière copie locale (mode hors-ligne). */
 export async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<{ data: T; stale: boolean }> {
   const k = `aterre_cache_${key}`;
@@ -129,6 +135,36 @@ export interface WikeloContract {
   emporium: string; patch: string; note: string; status: string; rank: string; source: string; image: string;
 }
 export interface LoanersData { rows: { ship: string; loaners: string[] }[]; updated: string; issues: string[]; url: string; source?: string; fetched?: number }
+/** Fiche normalisée par le plugin ATERRE – Loaners RSI (source : api.star-citizen.wiki). */
+export interface LnShip {
+  id: string; slug: string; name: string; mf: { code: string; name: string };
+  cat: 'ship' | 'ground' | 'suit' | 'gravlev' | string; size_class: number | null; size: string;
+  career: string; role: string; foci: string[]; status: string; type: string; desc: string;
+  crew: { min: number | null; max: number | null }; dim: { l: number | null; w: number | null; h: number | null };
+  mass: number | null; cargo: number | null;
+  speed: { scm: number | null; max: number | null; boost_f: number | null; z2scm: number | null };
+  agi: { pitch: number | null; yaw: number | null; roll: number | null };
+  health: number | null; shield: { hp: number | null; regen: number | null; face: string };
+  qd: { speed: number | null; range: number | null; fuel: number | null; spool: number | null };
+  fuel: { cap: number | null; intake: number | null };
+  wpn: { pilot: number | null; turret: number | null; dps: number | null; alpha: number | null;
+         list: { n: string; dps: number | null; sus: number | null; alpha: number | null }[];
+         missiles: { n: string; count: number; dmg: number | null }[] };
+  drive: { kph: number | null; rev: number | null; tracked: boolean; wheels: number | null };
+  armor: Record<string, unknown>; sig: { ir: number | null; em: number | null; cs: number | null };
+  ins: { claim: number | null; exp: number | null; cost: number | null };
+  pledge: { msrp: number | null; warbond: number | null; url: string; skus: { title: string; price: number | null; disc: number | null; warbond: boolean; package: boolean; avail: boolean }[] };
+  buy: { t: string; loc: string; price: number }[]; rent: { t: string; loc: string; price: number }[];
+  loaners: { n: string; slug: string; ver: string }[];
+  comps: { type: string; name: string; size: string; qty: number; mounts: number; mf: string }[];
+  tags: string[]; img: { thumb: string; orig: string }; web: string;
+}
+export interface LnShipsData { ships: LnShip[]; updated: number }
+export interface LnDetail {
+  loadout: { type: string; label: string; name: string; size: number | null; grade: string; mf: string; port: string }[];
+  paints: { name: string; status: 'game' | 'pledge' | 'none' | string; shops: { t: string; loc: string; price: number }[]; forced?: string | null }[];
+  errors: string[];
+}
 export interface ShipsData {
   shops: Record<string, { n: string; p: string; d: number }>;
   ships: { m: string; mf: string; n: string; p: number; s: string[]; sp: boolean }[];
@@ -136,7 +172,14 @@ export interface ShipsData {
 }
 export interface AppConfig { referral: string[]; hangar: { epoch: number | null; cycle: number; cal_at: number | null; patch: string } }
 
-export interface AppModule { id: string; label: string; type: 'native' | 'frame' | 'link'; url?: string; order?: number }
+export interface AppModule { id: string; label?: string; type: 'native' | 'frame' | 'link' | 'separator' | 'heading'; url?: string; order?: number }
+export interface GalleryItem { id: number; title: string; kind: 'hud' | 'theme'; author: string; updated: string; hud: import('./hud2/model').Hud2 }
+export interface GalleryData { items: GalleryItem[]; updated?: string }
+export interface SharedTimer { id: string; type: 'vault' | 'event'; label: string; ends_at: number; created: number; author: string }
+export interface SharedTimersData { timers: SharedTimer[]; server_time: number }
+export interface VoicePackMeta { id: string; name: string; voice: string; count: number; at: string; size: number }
+export interface VoicePackJson { app: string; name: string; voice: string; at: string; lines: Record<string, string> }
+export interface RepOrgsPayload { version: string; updated?: string; scales: { key: string; label: string; ranks: { name: string; points: number }[] }[]; orgs: { name: string; scale: string }[] }
 export interface TradeLeg { from: string; to: string; commodity: string; buy: number; sell: number; qty: number }
 export interface TradeRoute {
   commodity: string; commodity_id: number; buy_term: string; buy_loc: string; sell_term: string; sell_loc: string; system: string;
@@ -146,7 +189,16 @@ export interface TradeRoute {
 export interface TradeMeta { systems: string[]; commodities: { id: number; name: string; legal: boolean }[]; vehicles: { id: number; name: string; scu: number }[]; fetched_at: string }
 
 export const Api = {
-  modules: () => cached<{ modules: AppModule[] }>('modules', 10 * 60_000, () => getJson('/aterre/v1/app-modules')),
+  modules: () => cached<{ modules: AppModule[] }>('modules', 60_000, () => getJson('/aterre/v1/app-modules')),
+  gallery: () => cached<GalleryData>('gallery', 10 * 60_000, () => getJson('/aterre-gallery/v1/items')),
+  voicePacks: () => getJson<VoicePackMeta[]>('/aterre-voices/v1/packs'),
+  voicePack: (id: string) => getJson<VoicePackJson>(`/aterre-voices/v1/packs/${encodeURIComponent(id)}`),
+  sharedTimers: () => getJson<SharedTimersData>('/aterre-timers/v1/timers'),
+  publishSharedTimer: (b: { type: string; label: string; ends_at: number }, headers: Record<string, string>) =>
+    sendJson<{ published: boolean; timer: SharedTimer }>('/aterre-timers/v1/timers', b, headers),
+  removeSharedTimer: (id: string, headers: Record<string, string>) =>
+    deleteJson<{ deleted: boolean }>(`/aterre-timers/v1/timers/${encodeURIComponent(id)}`, headers),
+  repOrgs: () => cached<RepOrgsPayload>('rep_orgs', 3600_000, () => getJson<RepOrgsPayload>('/aterre-rep/v1/orgs')),
   tradeMeta: () => cached<TradeMeta>('trade_meta', 3600_000, () => getJson<TradeMeta>('/aterre/v1/trade/meta')),
   tradeSearch: (p: Record<string, string | number | undefined>) => getJson<{ routes: TradeRoute[]; fetched_at: string; count: number }>('/aterre/v1/trade/search', p),
   items: (page: number, q: string, category: string) => getJson<ItemsPage>('/atsc/v1/items', { page, per_page: 24, q, category }),
@@ -155,7 +207,9 @@ export const Api = {
   place: (p: { system?: string; planets?: string; location?: string; name?: string }) => getJson<PlaceResult>('/atsc/v1/place', p),
   lootMeta: () => cached<LootMeta>('loot_meta', 6 * 3600_000, () => getJson<LootMeta>('/aterre/v1/loot-meta')),
   wikelo: () => cached<{ contracts: WikeloContract[] }>('wikelo', 3600_000, () => getJson('/aterre/v2/wikelo')),
-  loaners: () => cached<LoanersData>('loaners', 3600_000, () => getJson('/aterre/v1/loaners')),
+  loaners: () => cached<LoanersData>('loaners', 12 * 3600_000, () => getJson('/aterre-loaners/v1/loaners')),
+  lnShips: () => cached<LnShipsData>('ln_ships', 12 * 3600_000, () => getJson('/aterre-loaners/v1/ships')),
+  lnShip: (id: string) => getJson<LnDetail>('/aterre-loaners/v1/ships', { id }),
   ships: () => cached<ShipsData>('ships', 3600_000, () => getJson('/aterre/v1/ships')),
   appConfig: () => getJson<AppConfig>('/aterre/v1/app-config'),
 };

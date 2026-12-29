@@ -4,11 +4,18 @@ import { clear, debounce, extLink, fmtInt, h, norm } from '../util';
 export async function renderShips(container: HTMLElement) {
   clear(container);
   const page = h('div', { class: 'view' });
+  container.append(page);
+  page.append(h('header', { class: 'view-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Boutiques en jeu'), h('h1', {}, 'Prix des vaisseaux'), h('p', { class: 'muted' }, 'Prix d’achat en aUEC et magasins qui les vendent.'))));
+  await renderShipsBody(page);
+  page.append(h('div', { class: 'toolbar' }, extLink('Source : Star Citizen Wiki ↗', 'https://starcitizen.tools/Purchasing_ships')));
+}
+
+/** Corps de la vue (recherche + liste de prix), utilisé seul dans l’onglet « Prix » de Vaisseaux & Loaners. */
+export async function renderShipsBody(body: HTMLElement) {
   const info = h('p', { class: 'info-bar' }, 'Chargement…');
   const list = h('div', { class: 'ln-list' });
   const input = h('input', { type: 'search', placeholder: 'Rechercher un vaisseau ou un constructeur…', autocomplete: 'off' });
-  page.append(h('header', { class: 'view-head' }, h('div', {}, h('div', { class: 'eyebrow' }, 'Boutiques en jeu'), h('h1', {}, 'Prix des vaisseaux'), h('p', { class: 'muted' }, 'Prix d’achat en aUEC et magasins qui les vendent.'))), h('div', { class: 'toolbar' }, input), info, list);
-  container.append(page);
+  body.append(h('div', { class: 'toolbar' }, input), info, list);
   let data: ShipsData;
   try {
     const r = await Api.ships();
@@ -31,5 +38,4 @@ export async function renderShips(container: HTMLElement) {
   };
   input.addEventListener('input', debounce(draw, 150));
   draw();
-  page.append(h('div', { class: 'toolbar' }, extLink('Source : Star Citizen Wiki ↗', 'https://starcitizen.tools/Purchasing_ships')));
 }

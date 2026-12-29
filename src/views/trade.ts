@@ -1,7 +1,7 @@
 import { Api, TradeMeta, TradeRoute } from '../api';
-import { clear, fmtInt, h, lsGet, lsSet, norm, toast } from '../util';
+import { clear, fmtInt, h, lsGet, lsSet, norm, openModal, toast } from '../util';
 import { lastTelemetry } from '../telemetry';
-import { buildPlan, loadRoute, saveRoute } from '../route';
+import { buildPlan, exportRouteCode, loadRoute, loadRuns, parseRouteCode, planFromShared, runsStats, saveRoute, saveRuns } from '../route';
 
 interface Form {
   ship: string; scu: number; fill: boolean; budget: number; commodity: string; system: string; mode: string;
@@ -58,13 +58,19 @@ function card(r: TradeRoute): HTMLElement {
   copy.addEventListener('click', () => { void navigator.clipboard?.writeText(routeText(r)); copy.textContent = '✔ Copié !'; window.setTimeout(() => { copy.textContent = '📋 Copier l’itinéraire'; }, 1500); });
   const follow = h('button', { class: 'btn primary small', type: 'button', title: 'Affiche cette route dans le HUD et avance quand tu arrives au point' }, '🧭 Suivre cette route');
   follow.addEventListener('click', () => { saveRoute(buildPlan(r)); toast('Route suivie : elle s’affiche dans le HUD et avance quand tu arrives à chaque point.', 6000); follow.textContent = '✔ Route suivie'; });
+  const share = h('button', { class: 'btn small', type: 'button', title: 'Copie un code à coller dans Discord : un autre membre pourra importer la route' }, '⇩ Code de partage');
+  share.addEventListener('click', () => {
+    void navigator.clipboard?.writeText(exportRouteCode(buildPlan(r)));
+    share.textContent = '✔ Code copié !'; window.setTimeout(() => { share.textContent = '⇩ Code de partage'; }, 1500);
+    toast('Code de route copié : colle-le dans Discord — les membres l’importent en un clic.');
+  });
   return h('article', { class: 'trade-card' },
     h('div', { class: 'wk-top' },
       h('div', {}, h('h3', {}, r.commodity, ' ', h('span', { class: `chip ${r.hops > 1 ? 'warn' : 'ok'}` }, r.hops > 1 ? `${r.hops} bornes` : 'A → B')),
         h('div', { class: 'muted small' }, [r.system, r.buy_loc].filter(Boolean).join(' · '))), badges),
     h('div', { class: 'kpis' }, kpi(`+${fmtInt(Math.round(r.profit))}`, 'Profit net', 'ok-text'), kpi(`${r.roi} %`, 'ROI'), kpi(fmtInt(Math.round(r.margin_scu)), 'Marge / SCU'), kpi(String(r.qty), 'SCU transportés'), kpi(fmtInt(Math.round(r.cost)), 'Investissement')),
     h('ul', { class: 'legs' }, ...r.legs.map((l) => h('li', {}, h('span', { class: 'route' }, `${l.from} → ${l.to}`), h('span', { class: 'muted' }, `${l.commodity} · acheter ${fmtInt(Math.round(l.buy))} / vendre ${fmtInt(Math.round(l.sell))} · ${l.qty} SCU`)))),
-    h('div', { class: 'toolbar' }, follow, copy),
+    h('div', { class: 'toolbar' }, follow, copy, share),
   );
 }
 
@@ -82,10 +88,68 @@ export async function renderTrade(container: HTMLElement) {
     const stop = plan.stops[plan.idx];
     routeBox.append(h('h4', {}, `Route suivie · ${plan.commodity}`),
       h('p', { class: 'small' }, plan.done ? '✔ Route terminée.' : plan.arrived ? `✔ Arrivé : ${stop?.name}` : `▶ Prochaine étape : ${stop?.name}`),
-      h('button', { class: 'btn small danger', type: 'button', onclick: () => { saveRoute(null); drawRoute(); } }, 'Arrêter le suivi'));
+      h('div', { class: 'toolbar' },
+        h('button', { class: 'btn small danger', type: 'button', onclick: () => { saveRoute(null); drawRoute(); } }, 'Arrêter le suivi'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => {
+          void navigator.clipboard?.writeText(exportRouteCode(plan));
+          toast('Code de la route suivie copié : colle-le dans Discord.');
+        } }, '⇩ Partager')));
   };
   drawRoute();
+  const importBtn = h('button', { class: 'btn', type: 'button', title: 'Colle un code « ATERRE-ROUTE:… » reçu d’un membre' }, '⇧ Importer une route partagée');
+  importBtn.addEventListener('click', () => {
+    const ta = h('textarea', { style: 'width:100%; min-height:110px; font:12px Consolas,monospace', placeholder: 'ATERRE-ROUTE:…' }) as HTMLTextAreaElement;
+    const msg = h('p', { class: 'muted small' });
+    const form = h('div', { class: 'form-stack' },
+      h('p', { class: 'muted' }, 'Colle le code de partage reçu (Discord, copié depuis Trade Route). La route s’installe dans le HUD avec sa progression à zéro — les prix affichés sont ceux du calcul d’origine.'),
+      ta, msg,
+      h('button', { class: 'btn primary', type: 'button', onclick: () => {
+        try {
+          const shared = parseRouteCode(ta.value);
+          if (!window.confirm(`Importer la route « ${shared.commodity} » (+${Math.round(shared.profit)} aUEC, ${shared.stops.length} étapes) ? Elle remplace la route suivie.`)) return;
+          saveRoute(planFromShared(shared));
+          modal.close();
+          drawRoute();
+          toast('Route importée : elle s’affiche dans le HUD.', 6000);
+        } catch (e) { msg.textContent = `✖ ${e instanceof Error ? e.message : String(e)}`; }
+      } }, 'Importer'));
+    const modal = openModal('Importer une route ATERRE', form);
+  });
   const routeTimer = window.setInterval(() => { if (!document.body.contains(routeBox)) { window.clearInterval(routeTimer); return; } drawRoute(); }, 2000);
+
+  /* ----- MY RUNS : profits réels des routes suivies ----- */
+  const runsBox = h('section', { class: 'panel' });
+  const runsHead = h('h4', {}, 'My Runs — tes profits réels');
+  const runsList = h('div');
+  const drawRuns = () => {
+    const st = runsStats();
+    const runs = loadRuns().slice(0, 15);
+    clear(runsList);
+    runsList.append(h('div', { class: 'stat-row' },
+      h('div', { class: 'stat' }, h('b', {}, `${fmtInt(st.today)} aUEC`), h('span', { class: 'muted small' }, ` aujourd'hui (${st.todayCount} run${st.todayCount > 1 ? 's' : ''})`)),
+      h('div', { class: 'stat' }, h('b', {}, `${fmtInt(st.week)} aUEC`), h('span', { class: 'muted small' }, ' cette semaine')),
+      h('div', { class: 'stat' }, h('b', {}, `${fmtInt(st.profit)} aUEC`), h('span', { class: 'muted small' }, ` depuis toujours (${st.count} runs)`)),
+    ));
+    if (runs.length) {
+      runsList.append(h('table', { class: 'shp-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Marchandise'), h('th', {}, 'Trajet'), h('th', {}, 'Profit'), h('th', {}, 'ROI'), h('th', {}, 'Durée'))),
+        h('tbody', {}, ...runs.map((r) => h('tr', {},
+          h('td', {}, new Date(r.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })),
+          h('td', {}, r.commodity),
+          h('td', {}, `${r.from} → ${r.to}`),
+          h('td', {}, `${fmtInt(r.profit)} aUEC`),
+          h('td', {}, `${r.roi ? `${Math.round(r.roi)} %` : '—'}`),
+          h('td', {}, r.ms > 60_000 ? `${Math.round(r.ms / 60_000)} min` : `${Math.round(r.ms / 1000)} s`),
+        )))));
+      runsList.append(h('button', { class: 'btn small', type: 'button', onclick: () => { if (window.confirm('Effacer tout l’historique des runs ?')) { saveRuns([]); drawRuns(); } } }, 'Effacer l’historique'));
+    } else {
+      runsList.append(h('p', { class: 'muted small' }, 'Aucun run pour l’instant. Suis une route (🧭 Suivre cette route) : quand elle est terminée, ton profit s’ajoute ici automatiquement.'));
+    }
+  };
+  drawRuns();
+  runsBox.append(runsHead, runsList);
+  const runsTimer = window.setInterval(() => { if (!document.body.contains(runsBox)) { window.clearInterval(runsTimer); return; } drawRuns(); }, 5000);
+
   const meta = h('p', { class: 'muted small' });
 
   const sel = (opts: [string, string][], value: string) => {
@@ -137,8 +201,9 @@ export async function renderTrade(container: HTMLElement) {
       field('Vaisseau', ship, telBtn), field('Capacité (SCU)', scu, h('label', { class: 'check' }, fill, ' Remplir entièrement')), field('Budget (UEC)', budget),
       field('Ressource', commodity), field('Système', system), field('Type de route', mode), field('Trier par', sort), field('Ordre', order), field('Prix max. âge', maxAge),
       h('div', { class: 'field' }, h('label', { class: 'check' }, stock, ' Stock reporté requis'), h('label', { class: 'check' }, legal, ' Légaux uniquement')),
-      h('div', { class: 'field' }, go)),
-    routeBox, meta, status, out,
+      h('div', { class: 'field' }, go),
+      h('div', { class: 'toolbar' }, importBtn)),
+    routeBox, runsBox, meta, status, out,
     h('p', { class: 'muted small' }, 'Données communautaires via UEX Corp : prix indicatifs, vérifie toujours en jeu avant d’acheter.'),
   ));
 

@@ -7,6 +7,7 @@ import { clear, h } from '../util';
 import { currentProfile, type Hud2, type Profile, type WidgetInst, loadHud2, loadHud2For, saveHud2, uid, posOf, dupKey } from './model';
 import { WIDGETS, PRESETS, type WidgetCtx } from './widgets';
 import { computeRegions } from './clusters';
+import { loadRep } from '../reputation';
 
 /* Runtime du HUD 2.0 : une fenêtre overlay plein écran où chaque widget est positionné en pourcentage.
    Le HUD se cache quand le jeu n'est pas lancé (option), et un mode édition permet de tout placer à la souris. */
@@ -21,6 +22,7 @@ export function startOverlay2(root: HTMLElement) {
   let editing = false;
   let selected: string | null = null;
   let lastTel: TelSnapshot | null = null;
+  let lastTelAt = 0;
   let gameOn = !cfg.onlyWhenGame; // en attente de la première vérification
   let mouseMode = false;
   let propsCollapsed = false;
@@ -148,6 +150,8 @@ export function startOverlay2(root: HTMLElement) {
   let lastRunProfile: Profile | null | undefined;
   const paint = () => {
     if (root2.classList.contains('hidden')) return; // HUD caché : zéro travail de rendu
+    // Valeurs figées (connecté mais plus de trame depuis 4 s) : on grise au lieu d'afficher du faux temps réel
+    root2.classList.toggle('tel-stale', !demo && !!lastTel && lastTel.status === 'connected' && lastTelAt > 0 && Date.now() - lastTelAt > 4000);
     const c = ctx();
     const runProfile: Profile | null = demo ? 'seat' : currentProfile(lastTel);
     // Changement de situation (à pied / EVA / vaisseau) : les positions propres à chaque mode
@@ -342,6 +346,14 @@ export function startOverlay2(root: HTMLElement) {
       input.addEventListener('change', () => { w.opts.field = input.value.trim(); save(); paint(); });
       props.append(h('div', { class: 'field' }, h('span', {}, 'Champ (identifiant du catalogue)'), input));
       void fillFieldChoices(input);
+    }
+
+    // fournisseur de contrat suivi (widget réputation)
+    if (w.type === 'reputation') {
+      const fs = loadRep();
+      const sel = h('select', {}, ...fs.map((f) => h('option', { value: f.id, selected: (w.opts.faction || fs[0]?.id) === f.id }, f.name)));
+      sel.addEventListener('change', () => { w.opts.faction = sel.value; save(); paint(); });
+      props.append(h('div', { class: 'field' }, h('span', {}, 'Fournisseur de contrat'), sel));
     }
 
     // échelle
@@ -568,7 +580,7 @@ export function startOverlay2(root: HTMLElement) {
   } else {
     // Sondage rapide : les valeurs du jeu doivent suivre en temps réel (le v1 était à 1 s).
     startTelemetryPolling(250);
-    window.addEventListener('aterre-telemetry', () => { lastTel = lastTelemetry(); paint(); });
+    window.addEventListener('aterre-telemetry', () => { lastTel = lastTelemetry(); lastTelAt = Date.now(); paint(); });
     lastTel = lastTelemetry();
   }
   paint();
