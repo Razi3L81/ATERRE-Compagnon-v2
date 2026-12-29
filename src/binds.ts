@@ -97,6 +97,9 @@ export interface MergedBind {
   /** « perso » = défini dans un profil du joueur, « défaut » = touche par défaut du jeu. */
   source: 'perso' | 'defaut';
   file: string;
+  /** Touche brute + modificateurs (pour l'envoi au jeu). */
+  key: string;
+  mods: string[];
 }
 
 /**
@@ -112,6 +115,7 @@ export function mergeBinds(files: BindFile[], selected: string | null): MergedBi
     for (const a of map.actions) {
       result.set(`${map.name}/${a.action}/${a.mode}`, {
         map: map.name, action: a.action, label: bindLabel(a), mode: a.mode, source: 'defaut', file: base.file,
+        key: a.key, mods: a.mods,
       });
     }
   }
@@ -122,6 +126,7 @@ export function mergeBinds(files: BindFile[], selected: string | null): MergedBi
       for (const a of map.actions) {
         result.set(`${map.name}/${a.action}/${a.mode}`, {
           map: map.name, action: a.action, label: bindLabel(a), mode: a.mode, source: 'perso', file: f.file,
+          key: a.key, mods: a.mods,
         });
       }
     }

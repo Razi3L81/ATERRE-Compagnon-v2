@@ -268,3 +268,19 @@
   color: var(--warn, #fbbf24); background: rgba(0,0,0,.55); border: 1px solid rgba(251,191,36,.5);
   border-radius: 4px; padding: 4px 8px; z-index: 9999;
 }
+
+/* ---------- cockpit cliquable (Phase B) ---------- */
+.hck .hck-btn { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  font: 700 11px var(--font, Bahnschrift, sans-serif); letter-spacing: .06em; color: var(--ink);
+  background: rgba(255, 255, 255, .07); border: 1px solid var(--line); border-radius: 5px;
+  padding: 7px 4px 5px; cursor: pointer; }
+.hck .hck-btn b { font-size: 12px; }
+.hck .hck-btn span { font-size: 10px; font-weight: 600; color: var(--ok, #4cc38a); letter-spacing: .12em; }
+.hck.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.hck.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.hck.row .hck-btn { flex: 1 1 80px; }
+.hck .hck-btn:hover { background: rgba(255, 255, 255, .16); }
+.hck .hck-btn.busy { opacity: .6; pointer-events: none; }
+.hck .hck-btn.ok { border-color: var(--ok, #4cc38a); box-shadow: 0 0 8px var(--ok, #4cc38a); }
+.hck .hck-btn.err { border-color: #ef4444; box-shadow: 0 0 8px #ef4444; }
+.hck .hck-btn.na { opacity: .38; cursor: not-allowed; }

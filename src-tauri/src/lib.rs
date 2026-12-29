@@ -1,5 +1,6 @@
 mod diag;
 pub mod binds;
+pub mod keys;
 mod hud_windows;
 mod hotkeys;
 mod gametools;
@@ -721,6 +722,7 @@ pub fn run() {
             diag::relaunch_as_admin,
             binds::binds_find_dirs,
             binds::binds_read,
+            keys::keys_send,
             screenshots::latest_screenshot,
             save_wp_token,
             get_wp_token,

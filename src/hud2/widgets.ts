@@ -7,6 +7,7 @@ import { type Category, levelOf, type Profile, type WidgetInst } from './model';
 /* Catalogue des widgets du HUD 2.0. Chaque widget rend du HTML sûr (tout texte externe passe par esc()). */
 
 import { repState } from '../reputation';
+import { cockpitKeyHint, cockpitKnown } from '../cockpit';
 
 export interface WidgetCtx {
   tel: TelSnapshot | null;
@@ -216,6 +217,28 @@ export const DEFS: WidgetDef[] = [
     },
   },
   {
+    type: 'cockpit', label: 'Cockpit cliquable', category: 'vaisseau', needsTel: false, variants: [{ id: 'grid', label: 'Grille' }, { id: 'row', label: 'Rangée' }],
+    render: (i) => {
+      const btns: { a: string; label: string }[] = [
+        { a: 'v_toggle_landing_system', label: 'Train' },
+        { a: 'v_lights', label: 'Lumières' },
+        { a: 'v_toggle_all_doors', label: 'Portes' },
+        { a: 'v_toggle_all_doorlocks', label: 'Verrouiller' },
+        { a: 'v_toggle_all_portlocks', label: 'Écluses' },
+        { a: 'v_autoland', label: 'Auto-land' },
+        { a: 'v_flightready', label: 'Prêt au vol' },
+        { a: 'v_light_amplification_toggle', label: 'Ampli. lum.' },
+      ];
+      const cls = i.variant === 'row' ? 'hck row' : 'hck grid';
+      const body = btns.map(({ a, label }) => {
+        const known = cockpitKnown(a);
+        const hint = cockpitKeyHint(a);
+        return `<button class="hck-btn${known ? '' : ' na'}" data-cockpit="${esc(a)}"${known ? '' : ' title="Action absente des binds (cf. Réglages)"'}><b>${esc(label)}</b>${hint ? `<span>${esc(hint)}</span>` : ''}</button>`;
+      }).join('');
+      return `<div class="hw hp ${cls}" style="width:${i.variant === 'row' ? 340 : 190}px"><div class="lab">${esc(i.opts.label || 'COCKPIT')}</div>${body}</div>`;
+    },
+  },
+  {
     type: 'vault', label: 'Porte du Vault', category: 'aterre', needsTel: false,
     render: (_i, c) => {
       const t = loadTimers();
@@ -299,6 +322,7 @@ export const PRESETS: Preset[] = [
   { label: 'Lieu & contrat', category: 'aterre', type: 'place', profiles: ALLP },
   { label: 'Réputation', category: 'aterre', type: 'reputation', profiles: ALLP },
   { label: 'Hangar exécutif', category: 'aterre', type: 'hangar', profiles: ALLP },
+  { label: 'Cockpit cliquable', category: 'vaisseau', type: 'cockpit', profiles: SEAT },
   { label: 'Porte du Vault', category: 'aterre', type: 'vault', profiles: ALLP },
   { label: 'Timers actifs', category: 'aterre', type: 'timers', profiles: ALLP },
   { label: 'Route de trading', category: 'aterre', type: 'route', profiles: ALLP },

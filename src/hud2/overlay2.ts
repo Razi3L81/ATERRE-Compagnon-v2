@@ -233,8 +233,31 @@ export function startOverlay2(root: HTMLElement) {
   });
   void listen('hud-move-toggle', () => setMouse(!mouseMode));
 
-  /* ---------- actions des widgets (boutons Vault / route) ---------- */
+  /* ---------- actions des widgets (boutons Vault / route / cockpit) ---------- */
   root2.addEventListener('click', (e) => {
+    const ck = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cockpit]');
+    if (ck) {
+      e.stopPropagation();
+      const action = ck.dataset.cockpit!;
+      if (ck.classList.contains('busy')) return;
+      ck.classList.add('busy');
+      import('../cockpit').then(({ cockpitPress }) => cockpitPress(action))
+        .then((lbl) => {
+          ck.classList.remove('busy');
+          const old = ck.querySelector('span')?.textContent ?? '';
+          const span = ck.querySelector('span');
+          if (span) span.textContent = `▶ ${lbl}`;
+          ck.classList.add('ok');
+          window.setTimeout(() => { ck.classList.remove('ok'); if (span) span.textContent = old; }, 1200);
+        })
+        .catch((err) => {
+          ck.classList.remove('busy');
+          ck.classList.add('err');
+          ck.title = String(err);
+          window.setTimeout(() => ck.classList.remove('err'), 1500);
+        });
+      return;
+    }
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
     if (!btn) return;
     e.stopPropagation();
@@ -250,6 +273,9 @@ export function startOverlay2(root: HTMLElement) {
     hz: h('div', { class: 'hud2-guide hz', hidden: true }),
   };
   root2.append(guides.v, guides.hz);
+
+  // Cockpit cliquable : charge les binds puis repeint le HUD pour afficher les touches sur les boutons.
+  void import('../cockpit').then(({ cockpitInit }) => cockpitInit()).then((ok) => { if (ok) paint(); });
 
   const byId = (id: string | null) => cfg.widgets.find((w) => w.id === id);
 
