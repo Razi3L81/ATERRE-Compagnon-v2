@@ -15,6 +15,7 @@ import { lsGet } from './util';
 import { clear, extLinkSite, h, lsSet, nav, openExternal, openModal, toast } from './util';
 import { secondScreenEnabled, secondScreenLink, setSecondScreenEnabled } from './secondscreen';
 import QRCode from 'qrcode';
+import { hubEnabled, hubPushActions, hubSetEnabled, hubStatus, hubUrl, type HubStatus } from './hub';
 import { bindsFindDirs, bindsRead, mergeBinds } from './binds';
 
 export type SettingsTab = 'general' | 'hud' | 'site';
@@ -338,6 +339,8 @@ function hudTab(): HTMLElement {
       const savedFile = lsGet<string>('aterre_binds_file', '');
       if (savedFile && set.files.some((file) => file.file === savedFile)) fileSel.value = savedFile;
       paintResults();
+      // Hub mobile actif : recalculer le catalogue cockpit avec les nouveaux binds.
+      if (hubEnabled()) void hubPushActions().catch(() => undefined);
     }).catch((e) => { cStatus.textContent = `Lecture impossible : ${e instanceof Error ? e.message : String(e)}`; });
   };
 
@@ -688,6 +691,49 @@ function hudTab(): HTMLElement {
     padLast,
     padOut,
   );
+
+  /* Tableau de bord mobile (hub Wi-Fi, style auxhud) : télémétrie + commandes sur le téléphone */
+  const hubWrap = h('div', { class: 'form-stack' });
+  const hubOut = h('div', { class: 'small' });
+  const paintHub = (st: HubStatus) => {
+    clear(hubOut);
+    if (!st.enabled) {
+      hubOut.append(h('p', { class: 'muted small' }, 'Hub désactivé.'));
+      return;
+    }
+    const url = hubUrl(st);
+    hubOut.append(h('p', { class: 'ok-text small' }, `Hub actif sur le réseau local — code d'appairage : `, h('b', { style: 'font-size:18px;letter-spacing:.2em' }, st.code)));
+    if (url) {
+      hubOut.append(h('p', { class: 'small' }, 'Sur ton mobile (même Wi-Fi) : ', h('b', {}, url)));
+      void QRCode.toDataURL(url, { width: 180, margin: 1 }).then((img) => {
+        hubOut.append(h('img', { src: img, alt: 'QR code hub mobile', style: 'border-radius:8px;padding:6px;background:#fff' }));
+      }).catch(() => undefined);
+    } else {
+      hubOut.append(h('p', { class: 'error small' }, 'IP locale introuvable : vérifie ta connexion réseau.'));
+    }
+    hubOut.append(h('p', { class: 'muted small' }, `${st.paired_count} écran(s) appairé(s). Le code change à chaque activation.`));
+  };
+  const hubBtn = h('button', { class: 'btn small', type: 'button' }, hubEnabled() ? 'Désactiver le hub mobile' : 'Activer le hub mobile');
+  hubBtn.addEventListener('click', () => {
+    void (async () => {
+      const on = !hubEnabled();
+      try {
+        if (on) await hubPushActions(); // catalogue cockpit avant activation
+        const st = await hubSetEnabled(on);
+        hubBtn.textContent = on ? 'Désactiver le hub mobile' : 'Activer le hub mobile';
+        paintHub(st);
+        if (on) toast('Hub mobile activé : scanne le QR code ou tape l’URL sur ton téléphone.');
+      } catch (e) { toast(`Hub mobile : ${e}`, 8000); }
+    })();
+  });
+  hubWrap.append(
+    h('h4', {}, 'Tableau de bord mobile (expérimental)'),
+    h('p', { class: 'muted small' }, 'Transforme ton téléphone ou ta tablette en écran de cockpit déporté : boucliers, coque, carburant, vitesse en direct + boutons d’actions (train, lumières, portes…) qui utilisent tes binds Star Citizen. Même Wi-Fi, aucun compte, aucun données qui sortent du réseau local.'),
+    hubBtn,
+    hubOut,
+  );
+  if (hubEnabled()) void hubStatus().then(paintHub).catch(() => undefined);
+  legacy.append(hubWrap);
 
   wrap.append(legacy);
   return wrap;

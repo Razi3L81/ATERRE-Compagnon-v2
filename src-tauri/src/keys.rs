@@ -66,12 +66,11 @@ fn key_input(vk: u32, up: bool) -> INPUT {
 }
 
 /// Envoie une séquence de touches : modificateurs enfoncés, touche pressée-relâchée, modificateurs relâchés.
-/// Ex. « eject » → mods ["ralt"], key "y".
-#[tauri::command]
-pub fn keys_send(mods: Vec<String>, key: String) -> Result<(), String> {
-    let key_vk = vk_of(&key).ok_or_else(|| format!("Touche inconnue : « {key} »"))?;
+/// Ex. « eject » → mods ["ralt"], key "y". Cœur réutilisé par la commande Tauri et par le hub mobile.
+pub fn send_key_combo(mods: &[String], key: &str) -> Result<(), String> {
+    let key_vk = vk_of(key).ok_or_else(|| format!("Touche inconnue : « {key} »"))?;
     let mut mod_vks: Vec<u32> = Vec::new();
-    for m in &mods {
+    for m in mods {
         let m = m.trim().to_ascii_lowercase();
         if m.is_empty() || m == "kb1" { continue; }
         let vk = vk_of(&m).ok_or_else(|| format!("Modificateur inconnu : « {m} »"))?;
@@ -103,4 +102,10 @@ pub fn keys_send(mods: Vec<String>, key: String) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Commande Tauri : envoie la touche de l'action au jeu.
+#[tauri::command]
+pub fn keys_send(mods: Vec<String>, key: String) -> Result<(), String> {
+    send_key_combo(&mods, &key)
 }

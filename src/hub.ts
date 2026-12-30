@@ -1,0 +1,71 @@
+/* Hub mobile « ATERRE Cockpit » — le téléphone/tablette sert de tableau de bord déporté.
+   Le compagnon fait tourner un petit serveur HTTP sur le réseau local (mobile_server.rs) ;
+   le mobile ouvre la page, saisit le code d'appairage affiché ici, puis reçoit la télémétrie
+   en direct et peut envoyer les touches cockpit (mêmes binds que le widget HUD). */
+
+import { invoke } from '@tauri-apps/api/core';
+import { mergeBinds, bindsRead, type MergedBind } from './binds';
+import { lsGet, lsSet } from './util';
+
+export interface HubStatus {
+  enabled: boolean;
+  port: number;
+  code: string;
+  ips: string[];
+  paired_count: number;
+}
+
+/** Boutons du panneau « Commandes » du mobile (mêmes actions que le widget cockpit du HUD). */
+const COCKPIT_BUTTONS: { action: string; label: string }[] = [
+  { action: 'v_toggle_landing_system', label: 'Train' },
+  { action: 'v_lights', label: 'Lumières' },
+  { action: 'v_toggle_all_doors', label: 'Portes' },
+  { action: 'v_toggle_all_doorlocks', label: 'Verrouiller' },
+  { action: 'v_toggle_all_portlocks', label: 'Écluses' },
+  { action: 'v_autoland', label: 'Auto-land' },
+  { action: 'v_flightready', label: 'Prêt au vol' },
+  { action: 'v_light_amplification_toggle', label: 'Ampli. lum.' },
+];
+
+export const hubEnabled = (): boolean => lsGet<boolean>('aterre_hub_enabled', false);
+
+/** URL à ouvrir sur le mobile (première IP locale). */
+export function hubUrl(st: HubStatus): string | null {
+  const ip = st.ips[0];
+  return ip ? `http://${ip}:${st.port}/` : null;
+}
+
+export async function hubStatus(): Promise<HubStatus> {
+  return invoke<HubStatus>('hub_status');
+}
+
+export async function hubSetEnabled(on: boolean): Promise<HubStatus> {
+  lsSet('aterre_hub_enabled', on);
+  return invoke<HubStatus>('hub_set_enabled', { enabled: on });
+}
+
+/** Joli libellé d'une touche SC (« np_5 » → « Num 5 »). */
+const prettyKey = (k: string): string => (k.startsWith('np_') ? 'Num ' + k.slice(3) : k.toUpperCase());
+
+/** Pousse au hub le catalogue d'actions cockpit (fusion perso/défaut, comme le widget HUD). */
+export async function hubPushActions(): Promise<number> {
+  const dir = lsGet<string>('aterre_binds_dir', '');
+  if (!dir) return 0;
+  const set = await bindsRead(dir);
+  const catalog = new Map<string, MergedBind>(mergeBinds(set.files, null).map((b) => [b.action, b]));
+  const actions = COCKPIT_BUTTONS
+    .map(({ action, label }) => {
+      const b = catalog.get(action);
+      if (!b?.key) return null;
+      return {
+        action,
+        label,
+        hint: [b.mods.filter((m) => m.toLowerCase() !== 'kb1').map(prettyKey), prettyKey(b.key)].flat().filter(Boolean).join('+'),
+        mods: b.mods,
+        key: b.key,
+      };
+    })
+    .filter((a): a is NonNullable<typeof a> => a !== null);
+  await invoke('hub_set_actions', { actions });
+  return actions.length;
+}

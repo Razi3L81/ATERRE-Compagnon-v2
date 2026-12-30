@@ -9,6 +9,8 @@ mod screenshots;
 mod telemetry;
 mod telemetry_core;
 mod stream_server;
+pub mod mobile_binds;
+mod mobile_server;
 
 use keyring::Entry;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -740,6 +742,7 @@ pub fn run() {
             // Un seul flux de télémétrie pour toutes les fenêtres (sinon le thread UI sature).
             crate::telemetry::start_telemetry_broadcast(handle.clone());
             crate::stream_server::start_stream_server(handle.clone());
+            crate::mobile_server::start_mobile_server(handle.clone());
 
             // Star Citizen peut se replacer au-dessus du HUD : on réaffirme « toujours au premier plan » toutes les 2 s.
             let keeper = app.handle().clone();
@@ -782,6 +785,9 @@ pub fn run() {
             binds::binds_find_dirs,
             binds::binds_read,
             keys::keys_send,
+            mobile_server::hub_status,
+            mobile_server::hub_set_enabled,
+            mobile_binds::hub_set_actions,
             screenshots::latest_screenshot,
             save_wp_token,
             get_wp_token,
