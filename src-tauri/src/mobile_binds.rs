@@ -1,8 +1,8 @@
 //! Résolution action SC → touches côté Rust pour le hub mobile.
 //! Le front (qui possède le catalogue fusionné perso+défaut) l'injecte via la commande
-//! `hub_set_actions` ; le serveur HTTP n'a plus qu'à retrouver la touche et l'envoyer.
+//! `hub_set_actions` ; le serveur HTTP n'a plus qu'à retrouver l'action et la déclencher
+//! via la télémétrie du jeu (SDK), sans toucher au clavier.
 
-use crate::keys::send_key_combo;
 use std::sync::Mutex;
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -35,14 +35,16 @@ pub fn action_count() -> usize {
     ACTIONS.lock().map(|a| a.len()).unwrap_or(0)
 }
 
-/// Résout une action et envoie ses touches au jeu. Retourne le libellé pour le retour visuel.
-pub fn resolve_and_send(action: &str) -> Result<String, String> {
+/// Résout une action et la déclenche **directement via la télémétrie du jeu** (SDK), sans touches clavier.
+/// Avantage : les actions liées à des boutons joystick/manette (« js1_… », « button20 ») marchent aussi,
+/// et le jeu peut refuser proprement (menu ouvert, RateLimited…) avec un retour clair.
+pub fn resolve_and_send(app: &tauri::AppHandle, action: &str) -> Result<String, String> {
     let list = ACTIONS.lock().map_err(|_| "catalogue verrouillé".to_string())?;
     let a = list
         .iter()
         .find(|a| a.action == action)
         .ok_or_else(|| format!("action « {action} » absente du catalogue du hub"))?;
-    send_key_combo(&a.mods, &a.key)?;
+    crate::telemetry::trigger_blocking(app, &a.action)?;
     Ok(a.label.clone())
 }
 

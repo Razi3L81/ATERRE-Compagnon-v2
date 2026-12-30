@@ -381,7 +381,8 @@ fn token_valid(t: &str) -> bool {
 }
 
 /// Réponse HTTP calculée sans I/O (testable). `None` = handoff SSE (la boucle prend le stream).
-fn respond_to(method: &str, path: &str, _query_token: Option<&str>, body: &[u8]) -> Option<(String, String, Vec<u8>)> {
+/// `app` sert uniquement au déclenchement des actions via la télémétrie (None = environnement de test).
+fn respond_to(app: Option<&tauri::AppHandle>, method: &str, path: &str, _query_token: Option<&str>, body: &[u8]) -> Option<(String, String, Vec<u8>)> {
     let json = |v: serde_json::Value| (
         "200 OK".to_string(),
         "application/json".to_string(),
@@ -432,7 +433,11 @@ fn respond_to(method: &str, path: &str, _query_token: Option<&str>, body: &[u8])
                 return Some(("403 Forbidden".into(), "application/json".into(),
                     serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "écran non appairé" })).unwrap_or_default()));
             }
-            let (status, payload) = match crate::mobile_binds::resolve_and_send(&a.action) {
+            let Some(app) = app else {
+                return Some(("503 Service Unavailable".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "hub non initialisé" })).unwrap_or_default()));
+            };
+            let (status, payload) = match crate::mobile_binds::resolve_and_send(app, &a.action) {
                 Ok(label) => ("200 OK", serde_json::json!({ "ok": true, "label": label })),
                 Err(e) => ("200 OK", serde_json::json!({ "ok": false, "error": e })),
             };
@@ -453,7 +458,7 @@ fn handle(app: tauri::AppHandle, mut stream: TcpStream) {
         respond_sse_handoff(app, stream, req.query_token);
         return;
     }
-    match respond_to(&req.method, &req.path, req.query_token.as_deref(), &req.body) {
+    match respond_to(Some(&app), &req.method, &req.path, req.query_token.as_deref(), &req.body) {
         Some((status, ctype, body)) => respond(&mut stream, &status, &ctype, body),
         None => { /* SSE : déjà handoffé ci-dessus */ }
     }
@@ -500,20 +505,20 @@ mod tests {
     use super::*;
 
     fn post(path: &str, body: &str) -> (String, String, Vec<u8>) {
-        respond_to("POST", path, None, body.as_bytes()).expect("réponse")
+        respond_to(None, "POST", path, None, body.as_bytes()).expect("réponse")
     }
 
     #[test]
     fn hub_inactif_page_404() {
         set_enabled(false);
-        let (status, _, _) = respond_to("GET", "/", None, b"").expect("réponse");
+        let (status, _, _) = respond_to(None, "GET", "/", None, b"").expect("réponse");
         assert_eq!(status, "404 Not Found");
     }
 
     #[test]
     fn page_serte_avec_placeholder_remplace() {
         set_enabled(true);
-        let (status, ctype, body) = respond_to("GET", "/", None, b"").expect("réponse");
+        let (status, ctype, body) = respond_to(None, "GET", "/", None, b"").expect("réponse");
         assert_eq!(status, "200 OK");
         assert!(ctype.starts_with("text/html"));
         let html = String::from_utf8(body).unwrap();
@@ -553,13 +558,14 @@ mod tests {
         assert_eq!(j["ok"], true);
         let tok = j["token"].as_str().unwrap().to_string();
         assert!(token_valid(&tok));
-        // Action avec bon jeton : catalogue vide → erreur métier (mais authentifié, pas 403).
+        // Action avec bon jeton : en test il n'y a pas d'AppHandle (télémétrie) → 503 explicite,
+        // mais l'authentification (403) est bien passée.
         let (st, _, body) = post("/action", &format!(r#"{{"t":"{tok}","action":"v_test"}}"#));
-        assert_eq!(st, "200 OK");
+        assert_eq!(st, "503 Service Unavailable");
         let j: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(j["ok"], false, "action absente du catalogue vide : erreur métier attendue");
+        assert_eq!(j["error"], "hub non initialisé");
         // SSE avec bon jeton : la main est passée à la boucle (None = pas de réponse classique).
-        assert!(respond_to("GET", "/events", Some(&tok), b"").is_none());
+        assert!(respond_to(None, "GET", "/events", Some(&tok), b"").is_none());
     }
 }
 

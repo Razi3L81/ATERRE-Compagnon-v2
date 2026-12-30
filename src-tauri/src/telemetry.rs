@@ -122,6 +122,13 @@ pub fn telemetry_actions(state: State<'_, TelemetryState>) -> Vec<ActionInfo> {
     state.0.actions()
 }
 
+/// Déclenche une action depuis un thread standard (hub mobile) : bloque jusqu'à la réponse du jeu.
+pub fn trigger_blocking(app: &tauri::AppHandle, action: &str) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.state::<TelemetryState>();
+    tauri::async_runtime::block_on(state.0.trigger(action, None)).map(|_| ())
+}
+
 /// Déclenche une action de jeu. Appelée uniquement depuis un geste explicite du joueur (clic).
 #[tauri::command]
 pub async fn telemetry_trigger(
