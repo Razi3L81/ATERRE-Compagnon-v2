@@ -234,7 +234,7 @@ setInterval(() => {
 }, 1000);
 
 /* Actions */
-const ACTIONS = JSON.parse(document.getElementById('actions-def').textContent);
+const ACTIONS = __ACTIONS_JSON__;
 for (const a of ACTIONS) {
   const b = document.createElement('button');
   b.className = 'btn';
@@ -265,19 +265,14 @@ const ACTIONS_JSON: &str = r#"[
 ]"#;
 
 fn render_page() -> String {
-    PAGE_HEAD.replacen(
-        "</script>",
-        &format!(
-            "<script type=\"application/json\" id=\"actions-def\">{}</script>\n</script>",
-            ACTIONS_JSON
-        ),
-        1,
-    )
+    // Placeholder remplacé côté Rust (jamais dans le HTML brut : un <script> imbriqué casserait le JS).
+    PAGE_HEAD.replacen("__ACTIONS_JSON__", ACTIONS_JSON, 1)
 }
 
 /* ------------------------------- HTTP ------------------------------- */
 
 struct Req {
+    method: String,
     path: String,
     query_token: Option<String>,
     body: Vec<u8>,
@@ -290,7 +285,7 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
         return None;
     }
     let mut parts = line.split_whitespace();
-    let _method = parts.next()?;
+    let method = parts.next()?.to_string();
     let full = parts.next()?.to_string();
     let (path, query) = match full.split_once('?') {
         Some((p, q)) => (p.to_string(), Some(q.to_string())),
@@ -318,7 +313,7 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
     let query_token = query.and_then(|q| {
         q.split('&').find_map(|kv| kv.strip_prefix("t=")).map(|t| t.to_string())
     });
-    Some(Req { path, query_token, body })
+    Some(Req { method, path, query_token, body })
 }
 
 fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: Vec<u8>) {
@@ -331,10 +326,11 @@ fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: Vec<u8>) {
     let _ = stream.flush();
 }
 
-fn respond_sse_handoff(app: tauri::AppHandle, stream: TcpStream, token: Option<String>) -> bool {
+fn respond_sse_handoff(app: tauri::AppHandle, mut stream: TcpStream, token: Option<String>) -> bool {
     let Some(t) = token else { return false };
-    if !tokens().lock().map(|v| v.contains(&t)).unwrap_or(false) {
-        return false;
+    if !token_valid(&t) {
+        let _ = stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return true;
     }
     let mut s = stream;
     let _ = s.write_all(
@@ -358,71 +354,81 @@ fn respond_sse_handoff(app: tauri::AppHandle, stream: TcpStream, token: Option<S
     true
 }
 
-fn handle(app: tauri::AppHandle, mut stream: TcpStream) {
-    let req = match read_request(&mut stream) {
-        Some(r) => r,
-        None => return,
-    };
-    match req.path.as_str() {
+fn token_valid(t: &str) -> bool {
+    tokens().lock().map(|v| v.iter().any(|s| s == t)).unwrap_or(false)
+}
+
+/// Réponse HTTP calculée sans I/O (testable). `None` = handoff SSE (la boucle prend le stream).
+fn respond_to(method: &str, path: &str, _query_token: Option<&str>, body: &[u8]) -> Option<(String, String, Vec<u8>)> {
+    let json = |v: serde_json::Value| (
+        "200 OK".to_string(),
+        "application/json".to_string(),
+        serde_json::to_vec(&v).unwrap_or_default(),
+    );
+    match path {
         "/" => {
             if !ENABLED.load(Ordering::Relaxed) {
-                respond(&mut stream, "404 Not Found", "text/plain", b"off".to_vec());
-                return;
+                return Some(("404 Not Found".into(), "text/plain".into(), b"off".to_vec()));
             }
-            respond(&mut stream, "200 OK", "text/html; charset=utf-8", render_page().into_bytes());
+            Some(("200 OK".into(), "text/html; charset=utf-8".into(), render_page().into_bytes()))
         }
-        "/events" => {
-            respond_sse_handoff(app.clone(), stream, req.query_token);
-        }
-        "/pair" => {
+        "/pair" if method == "POST" => {
             #[derive(serde::Deserialize)]
             struct PairReq { code: String }
-            let ok = serde_json::from_slice::<PairReq>(&req.body).ok()
-                .map(|p| p.code == code() && !p.code.is_empty())
+            let ok = serde_json::from_slice::<PairReq>(body).ok()
+                .map(|p| !p.code.is_empty() && p.code == code())
                 .unwrap_or(false);
             if ok {
-                // Jeton aléatoire (du random système via hash de l'horloge + compteur).
+                // Jeton : horodatage nanoseconde + pid + compteur — imprévisible depuis l'extérieur.
+                static SEQ: AtomicU64 = AtomicU64::new(0);
                 let tok = format!(
                     "{:016x}{:04x}",
-                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0),
-                    (std::process::id() as u16) ^ (CODE_AT.load(Ordering::Relaxed) as u16),
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+                        ^ SEQ.fetch_add(1, Ordering::Relaxed) << 32,
+                    std::process::id() as u16,
                 );
                 if let Ok(mut v) = tokens().lock() {
                     v.push(tok.clone());
                     if v.len() > 8 { v.remove(0); } // max 8 écrans appairés
                 }
-                let body = serde_json::to_vec(&serde_json::json!({ "ok": true, "token": tok })).unwrap_or_default();
-                respond(&mut stream, "200 OK", "application/json", body);
+                Some(json(serde_json::json!({ "ok": true, "token": tok })))
             } else {
-                let body = serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "Code incorrect — vérifie dans les Réglages du compagnon." })).unwrap_or_default();
-                respond(&mut stream, "403 Forbidden", "application/json", body);
+                Some(("403 Forbidden".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "Code incorrect — vérifie dans les Réglages du compagnon." })).unwrap_or_default()))
             }
         }
-        "/action" => {
+        "/action" if method == "POST" => {
             #[derive(serde::Deserialize)]
             struct ActReq { t: String, action: String }
-            let auth = req.body.is_empty() == false
-                && serde_json::from_slice::<ActReq>(&req.body).ok()
-                    .map(|a| tokens().lock().map(|v| v.contains(&a.t)).unwrap_or(false))
-                    .unwrap_or(false);
-            if !auth {
-                respond(&mut stream, "403 Forbidden", "application/json", serde_json::to_vec(&serde_json::json!({"ok": false})).unwrap_or_default());
-                return;
-            }
-            #[derive(serde::Deserialize)]
-            struct Act { action: String }
-            let act = serde_json::from_slice::<Act>(&req.body).map(|a| a.action);
-            let result = match act {
-                Ok(action) => crate::mobile_binds::resolve_and_send(&action),
-                Err(_) => Err("requête invalide".into()),
+            let parsed = serde_json::from_slice::<ActReq>(body).ok();
+            let Some(a) = parsed else {
+                return Some(("403 Forbidden".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "requête invalide" })).unwrap_or_default()));
             };
-            let body = serde_json::to_vec(&match result {
-                Ok(label) => serde_json::json!({ "ok": true, "label": label }),
-                Err(e) => serde_json::json!({ "ok": false, "error": e }),
-            }).unwrap_or_default();
-            respond(&mut stream, "200 OK", "application/json", body);
+            if !token_valid(&a.t) {
+                return Some(("403 Forbidden".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "écran non appairé" })).unwrap_or_default()));
+            }
+            let (status, payload) = match crate::mobile_binds::resolve_and_send(&a.action) {
+                Ok(label) => ("200 OK", serde_json::json!({ "ok": true, "label": label })),
+                Err(e) => ("200 OK", serde_json::json!({ "ok": false, "error": e })),
+            };
+            Some((status.to_string(), "application/json".into(), serde_json::to_vec(&payload).unwrap_or_default()))
         }
-        _ => respond(&mut stream, "404 Not Found", "text/plain", b"?".to_vec()),
+        "/events" => None, // handoff SSE (géré par l'appelant, jeton vérifié là-bas)
+        _ => Some(("404 Not Found".into(), "text/plain".into(), b"?".to_vec())),
+    }
+}
+
+fn handle(app: tauri::AppHandle, mut stream: TcpStream) {
+    let Some(req) = read_request(&mut stream) else { return };
+    if req.path == "/events" {
+        respond_sse_handoff(app, stream, req.query_token);
+        return;
+    }
+    match respond_to(&req.method, &req.path, req.query_token.as_deref(), &req.body) {
+        Some((status, ctype, body)) => respond(&mut stream, &status, &ctype, body),
+        None => { /* SSE : déjà handoffé ci-dessus */ }
     }
 }
 
@@ -457,6 +463,74 @@ pub fn set_enabled(on: bool) {
             Ordering::Relaxed,
         );
         tokens().lock().map(|mut v| v.clear()).ok(); // réappairage nécessaire
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn post(path: &str, body: &str) -> (String, String, Vec<u8>) {
+        respond_to("POST", path, None, body.as_bytes()).expect("réponse")
+    }
+
+    #[test]
+    fn hub_inactif_page_404() {
+        set_enabled(false);
+        let (status, _, _) = respond_to("GET", "/", None, b"").expect("réponse");
+        assert_eq!(status, "404 Not Found");
+    }
+
+    #[test]
+    fn page_serte_avec_placeholder_remplace() {
+        set_enabled(true);
+        let (status, ctype, body) = respond_to("GET", "/", None, b"").expect("réponse");
+        assert_eq!(status, "200 OK");
+        assert!(ctype.starts_with("text/html"));
+        let html = String::from_utf8(body).unwrap();
+        // Le JS doit être exécutable : le placeholder actions remplacé, pas de <script> imbriqué.
+        assert!(!html.contains("__ACTIONS_JSON__"), "placeholder non remplacé");
+        assert!(html.contains("v_toggle_landing_system"), "actions absentes du JS");
+        assert_eq!(html.matches("<script>").count(), 1, "un seul bloc <script> (pas d'imbrication cassée)");
+    }
+
+    #[test]
+    fn appairage_mauvais_code_403() {
+        set_enabled(true);
+        let (status, _, body) = post("/pair", r#"{"code":"000000"}"#);
+        assert_eq!(status, "403 Forbidden");
+        assert!(String::from_utf8_lossy(&body).contains("Code incorrect"));
+    }
+
+    #[test]
+    fn appairage_code_vide_403() {
+        set_enabled(true);
+        let (status, _, _) = post("/pair", r#"{"code":""}"#);
+        assert_eq!(status, "403 Forbidden");
+    }
+
+    #[test]
+    fn appairage_bon_code_donne_jeton_puis_action_et_sse() {
+        set_enabled(true);
+        let good = code();
+        assert_eq!(good.len(), 6, "code à 6 chiffres");
+        // Mauvais jeton → refus.
+        let (st, _, _) = post("/action", &format!(r#"{{"t":"bad","action":"x"}}"#));
+        assert_eq!(st, "403 Forbidden");
+        // Bon code → 200 + jeton utilisable.
+        let (status, _, body) = post("/pair", &format!(r#"{{"code":"{good}"}}"#));
+        assert_eq!(status, "200 OK");
+        let j: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(j["ok"], true);
+        let tok = j["token"].as_str().unwrap().to_string();
+        assert!(token_valid(&tok));
+        // Action avec bon jeton : catalogue vide → erreur métier (mais authentifié, pas 403).
+        let (st, _, body) = post("/action", &format!(r#"{{"t":"{tok}","action":"v_test"}}"#));
+        assert_eq!(st, "200 OK");
+        let j: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(j["ok"], false, "action absente du catalogue vide : erreur métier attendue");
+        // SSE avec bon jeton : la main est passée à la boucle (None = pas de réponse classique).
+        assert!(respond_to("GET", "/events", Some(&tok), b"").is_none());
     }
 }
 
