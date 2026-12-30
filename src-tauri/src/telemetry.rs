@@ -123,10 +123,17 @@ pub fn telemetry_actions(state: State<'_, TelemetryState>) -> Vec<ActionInfo> {
 }
 
 /// Déclenche une action depuis un thread standard (hub mobile) : bloque jusqu'à la réponse du jeu.
+/// Le jeu renvoie un statut (ok, carte inactive, bloquée par un menu…) : seul « ok » est un succès,
+/// les autres statuts remontent comme erreur pour être journalisés et affichés sur le mobile.
 pub fn trigger_blocking(app: &tauri::AppHandle, action: &str) -> Result<(), String> {
     use tauri::Manager;
     let state = app.state::<TelemetryState>();
-    tauri::async_runtime::block_on(state.0.trigger(action, None)).map(|_| ())
+    let status = tauri::async_runtime::block_on(state.0.trigger(action, None))?;
+    if status == "ok" {
+        Ok(())
+    } else {
+        Err(format!("jeu : {status}"))
+    }
 }
 
 /// Déclenche une action de jeu. Appelée uniquement depuis un geste explicite du joueur (clic).

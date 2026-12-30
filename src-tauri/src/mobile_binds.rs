@@ -39,13 +39,14 @@ pub fn action_count() -> usize {
 /// Avantage : les actions liées à des boutons joystick/manette (« js1_… », « button20 ») marchent aussi,
 /// et le jeu peut refuser proprement (menu ouvert, RateLimited…) avec un retour clair.
 pub fn resolve_and_send(app: &tauri::AppHandle, action: &str) -> Result<String, String> {
-    let list = ACTIONS.lock().map_err(|_| "catalogue verrouillé".to_string())?;
-    let a = list
-        .iter()
-        .find(|a| a.action == action)
-        .ok_or_else(|| format!("action « {action} » absente du catalogue du hub"))?;
-    crate::telemetry::trigger_blocking(app, &a.action)?;
-    Ok(a.label.clone())
+    // Libellé du catalogue poussé par le front si connu (boutons FR), sinon le nom d'action du jeu.
+    let label = ACTIONS
+        .lock()
+        .ok()
+        .and_then(|l| l.iter().find(|a| a.action == action).map(|a| a.label.clone()))
+        .unwrap_or_else(|| action.to_string());
+    crate::telemetry::trigger_blocking(app, action)?;
+    Ok(label)
 }
 
 /// Commande Tauri : le front pousse son catalogue fusionné (perso prioritaire).

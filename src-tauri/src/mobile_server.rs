@@ -135,6 +135,36 @@ h3.sec { margin: 14px 2px 8px; font-size: 12px; color: var(--dim); text-transfor
 #tabs button.on { color: var(--accent); }
 .page { display: none; } .page.on { display: block; }
 #off { text-align: center; color: var(--dim); padding: 40px 20px; }
+/* Pips de puissance (3 groupes × 10 pips) */
+.pips { display: flex; gap: 3px; margin-top: 6px; }
+.pips i { flex: 1; height: 14px; border-radius: 2px; background: var(--line); }
+.pips i.on { background: var(--cyan); }
+.pips i.rec { outline: 1px solid var(--warn); }
+/* Boucliers par face (4 cellules autour d'une vue de dessus) */
+#shld-faces { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+#shld-faces .face { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+#shld-faces .face .fl { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+#shld-faces .face .fv { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Quantum */
+.qrow { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 2px; border-bottom: 1px solid var(--line); }
+.qrow:last-child { border-bottom: 0; }
+.qrow .k { color: var(--dim); }
+.qrow .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Recherche d'actions */
+#act-search { width: 100%; padding: 10px 12px; margin: 8px 0; background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; font-size: 14px; outline: none; }
+#act-search:focus { border-color: var(--accent); }
+.cat-title { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; margin: 12px 2px 6px; }
+.act-btn { min-height: 44px; }
+.act-btn small { font-size: 10px; }
+/* Missiles / arms */
+.wpn-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.wpn-grid .card .val { font-size: 17px; }
+/* Annonciateurs (lampes d'état) */
+.ann { display: flex; flex-wrap: wrap; gap: 6px; }
+.ann .lamp { padding: 5px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line);
+  font-size: 11px; color: var(--dim); font-weight: 600; }
+.ann .lamp.on { background: #3a1215; border-color: var(--bad); color: #ffb4b6; }
 </style></head>
 <body>
 <div id="app">
@@ -152,19 +182,72 @@ h3.sec { margin: 14px 2px 8px; font-size: 12px; color: var(--dim); text-transfor
     <div id="stale">⚠ Plus de données du jeu — Star Citizen est-il lancé ?</div>
 
     <div class="page on" id="page-vol">
+      <h3 class="sec">Boucliers</h3>
+      <div id="shld-faces">
+        <div class="face"><div class="fl">Avant</div><div class="fv" id="sf-front">—</div></div>
+        <div class="face"><div class="fl">Arrière</div><div class="fv" id="sf-back">—</div></div>
+        <div class="face"><div class="fl">Gauche</div><div class="fv" id="sf-left">—</div></div>
+        <div class="face"><div class="fl">Droite</div><div class="fv" id="sf-right">—</div></div>
+      </div>
       <h3 class="sec">Vaisseau</h3>
       <div class="grid g3">
-        <div class="card"><div class="lbl">Boucliers</div><div class="val" id="v-shld">—</div><div class="bar"><i id="b-shld"></i></div></div>
         <div class="card"><div class="lbl">Coque</div><div class="val" id="v-hull">—</div><div class="bar"><i id="b-hull"></i></div></div>
         <div class="card"><div class="lbl">Vitesse</div><div class="val" id="v-spd">—</div></div>
+        <div class="card"><div class="lbl">Altitude</div><div class="val" id="v-alt">—</div></div>
       </div>
       <h3 class="sec">Carburant</h3>
       <div class="grid g2">
         <div class="card"><div class="lbl">Hydrogène</div><div class="val" id="v-h2">—</div><div class="bar"><i id="b-h2"></i></div></div>
         <div class="card"><div class="lbl">Quantum</div><div class="val" id="v-qt">—</div><div class="bar"><i id="b-qt"></i></div></div>
       </div>
-      <h3 class="sec">Commandes</h3>
+      <h3 class="sec">Commandes rapides</h3>
       <div class="grid g3" id="actions"></div>
+    </div>
+
+    <div class="page" id="page-pwr">
+      <h3 class="sec">Puissance (pips)</h3>
+      <div class="card">
+        <div class="lbl">Armes</div><div class="pips" id="pips-wpn"></div>
+        <div class="lbl" style="margin-top:10px">Boucliers</div><div class="pips" id="pips-shld"></div>
+        <div class="lbl" style="margin-top:10px">Moteurs</div><div class="pips" id="pips-eng"></div>
+      </div>
+      <h3 class="sec">Groupes (lamps)</h3>
+      <div class="ann" id="ann">Chargement…</div>
+      <h3 class="sec">Réacteurs & refroidisseurs</h3>
+      <div class="grid g2">
+        <div class="card"><div class="lbl">Temp. moteurs</div><div class="val" id="v-mainms">—</div></div>
+        <div class="card"><div class="lbl">Temp. refroid.</div><div class="val" id="v-coolms">—</div></div>
+      </div>
+    </div>
+
+    <div class="page" id="page-armes">
+      <h3 class="sec">Armes</h3>
+      <div class="wpn-grid">
+        <div class="card"><div class="lbl">Missiles</div><div class="val" id="v-misl">—</div></div>
+        <div class="card"><div class="lbl">Leurres</div><div class="val" id="v-decoys">—</div></div>
+        <div class="card"><div class="lbl">Armes prêtes</div><div class="val" id="v-wpnready">—</div></div>
+        <div class="card"><div class="lbl">Armes total</div><div class="val" id="v-wpntotal">—</div></div>
+      </div>
+      <h3 class="sec">Quantum</h3>
+      <div class="card">
+        <div class="qrow"><span class="k">État</span><span class="v" id="q-state">—</span></div>
+        <div class="qrow"><span class="k">Destination</span><span class="v" id="q-dest">—</span></div>
+        <div class="qrow"><span class="k">Distance</span><span class="v" id="q-dist">—</span></div>
+        <div class="qrow"><span class="k">ETA</span><span class="v" id="q-eta">—</span></div>
+        <div class="qrow"><span class="k">Spool</span><span class="v" id="q-spool">—</span></div>
+      </div>
+      <h3 class="sec">Navigation</h3>
+      <div class="grid g3">
+        <div class="card"><div class="lbl">Cap</div><div class="val" id="v-heading">—</div></div>
+        <div class="card"><div class="lbl">VSI</div><div class="val" id="v-vsi">—</div></div>
+        <div class="card"><div class="lbl">Force G</div><div class="val" id="v-g">—</div></div>
+      </div>
+    </div>
+
+    <div class="page" id="page-cmds">
+      <h3 class="sec">Toutes les actions du jeu</h3>
+      <input id="act-search" placeholder="Filtrer (ex. doors, lights, mining)…">
+      <div id="act-list">Chargement des actions…</div>
     </div>
 
     <div class="page" id="page-info">
@@ -173,13 +256,25 @@ h3.sec { margin: 14px 2px 8px; font-size: 12px; color: var(--dim); text-transfor
         <div class="card"><div class="lbl">Lieu</div><div class="val" id="v-loc" style="font-size:14px">—</div></div>
         <div class="card"><div class="lbl">Mode</div><div class="val" id="v-md" style="font-size:14px">—</div></div>
       </div>
+      <div class="grid g2" style="margin-top:8px">
+        <div class="card"><div class="lbl">Siège</div><div class="val" id="v-seat" style="font-size:14px">—</div></div>
+        <div class="card"><div class="lbl">Rôle</div><div class="val" id="v-role" style="font-size:14px">—</div></div>
+      </div>
+      <h3 class="sec">Joueur</h3>
+      <div class="grid g2">
+        <div class="card"><div class="lbl">Vie</div><div class="val" id="v-health">—</div></div>
+        <div class="card"><div class="lbl">Oxygène</div><div class="val" id="v-oxy">—</div></div>
+      </div>
       <h3 class="sec">Lien</h3>
-      <p style="color:var(--dim);font-size:12px">Cet écran est appairé au Compagnon ATERRE de ton PC. Les boutons envoient les touches de tes binds Star Citizen — le jeu doit être au premier plan.</p>
+      <p style="color:var(--dim);font-size:12px">Cet écran est appairé au Compagnon ATERRE de ton PC. Les actions sont déclenchées via le SDK du jeu — il peut les refuser (menu ouvert, cinématique…).</p>
     </div>
   </div>
 </div>
 <div id="tabs" style="display:none">
   <button data-tab="vol" class="on">Vol</button>
+  <button data-tab="pwr">Puis.</button>
+  <button data-tab="armes">Armes</button>
+  <button data-tab="cmds">Cmds</button>
   <button data-tab="info">Infos</button>
 </div>
 <script>
@@ -206,6 +301,7 @@ function enter() {
   paired = true;
   $('conn').style.display = 'none'; $('dash').style.display = 'block'; $('tabs').style.display = 'flex';
   startSse();
+  loadGameActions();
 }
 
 /* Onglets */
@@ -244,9 +340,46 @@ function render(t) {
   $('mode').textContent = [v.location?.text, v.master_mode?.text].filter(Boolean).join(' · ');
   $('v-loc').textContent = v.location?.text || '—';
   $('v-md').textContent = v.master_mode?.text || '—';
-  setVal('shld', v.shields); setVal('hull', v.hull);
-  setVal('spd', v.speed, 'm/s');
+  // Vol
+  setVal('hull', v.hull); setVal('spd', v.speed); setVal('alt', v.alt);
   setVal('h2', v.h2_fuel); setVal('qt', v.qt_fuel);
+  const face = (id, f) => { const el = $(id); if (!el) return; el.textContent = f?.text || '—';
+    el.style.color = f?.frac != null && f.frac < .15 ? 'var(--bad)' : f?.frac != null && f.frac < .35 ? 'var(--warn)' : ''; };
+  face('sf-front', v.shield_front); face('sf-back', v.shield_back); face('sf-left', v.shield_left); face('sf-right', v.shield_right);
+  // Puissance (pips : champ num 0..N pips allumés, max = total)
+  const pips = (id, f) => {
+    const box = $(id); if (!box) return;
+    const n = f?.num != null ? Math.round(f.num) : null;
+    const max = f?.max != null ? Math.round(f.max) : (n != null ? Math.max(n, 1) : null);
+    if (n == null || !max) { box.innerHTML = '<span style="color:var(--dim);font-size:12px">—</span>'; return; }
+    if (box.childElementCount !== max) { box.innerHTML = ''; for (let i = 0; i < max; i++) box.append(document.createElement('i')); }
+    [...box.children].forEach((el, i) => el.className = i < n ? 'on' : '');
+  };
+  pips('pips-wpn', v.pwr_weapons); pips('pips-shld', v.pwr_shields); pips('pips-eng', v.pwr_engines);
+  setVal('mainms', v.main_ms); setVal('coolms', v.pwr_coolers);
+  // Annonciateurs : lampes allumées uniquement (ann_*)
+  const annBox = $('ann');
+  if (annBox) {
+    const lamps = Object.entries(v).filter(([k, f]) => k.startsWith('ann_') && f?.on === true)
+      .map(([k, f]) => (f.name || k.slice(4)) + (f.text && f.text !== 'on' ? ' ' + f.text : ''));
+    annBox.innerHTML = lamps.length
+      ? lamps.map(l => '<span class="lamp on">' + l + '</span>').join('')
+      : '<span style="color:var(--dim);font-size:12px">Aucune alerte — tous les systèmes nominaux.</span>';
+  }
+  // Armes
+  setVal('misl', v.ann_misl); setVal('decoys', v.wpn_decoys);
+  setVal('wpnready', v.wpn_ready_count); setVal('wpntotal', v.wpn_total_count);
+  // Quantum
+  $('q-state').textContent = v.qt_state?.text || '—';
+  $('q-dest').textContent = v.qt_dest?.text || '—';
+  $('q-dist').textContent = v.qt_dist?.text || '—';
+  $('q-eta').textContent = v.qt_eta?.text || '—';
+  $('q-spool').textContent = v.qt_spool?.text || '—';
+  // Nav
+  setVal('heading', v.heading); setVal('vsi', v.vsi); setVal('g', v.g_current);
+  // Infos joueur
+  setVal('seat', v.seat_name); setVal('role', v.crew_role);
+  setVal('health', v.health); setVal('oxy', v.oxygen);
   $('stale').style.display = 'none';
 }
 setInterval(() => {
@@ -255,11 +388,11 @@ setInterval(() => {
   $('stale').style.display = stale ? 'block' : 'none';
 }, 1000);
 
-/* Actions */
+/* Actions : boutons rapides (hardcodés, FR) + panneau complet dynamique (/actions) */
 const ACTIONS = __ACTIONS_JSON__;
-for (const a of ACTIONS) {
+function mkBtn(a, cls) {
   const b = document.createElement('button');
-  b.className = 'btn';
+  b.className = 'btn ' + (cls || '');
   b.innerHTML = a.label + (a.hint ? '<small>' + a.hint + '</small>' : '');
   b.addEventListener('click', async () => {
     if (b.classList.contains('busy')) return;
@@ -268,11 +401,43 @@ for (const a of ACTIONS) {
       const r = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ t: token, action: a.action }) });
       const j = await r.json();
-      if (!j.ok) { b.classList.add('err'); setTimeout(() => b.classList.remove('busy', 'err'), 1200); return; }
+      if (!j.ok) { b.classList.add('err'); b.title = j.error || 'refusé'; setTimeout(() => b.classList.remove('busy', 'err'), 1500); return; }
       setTimeout(() => b.classList.remove('busy'), 900);
-    } catch { setTimeout(() => b.classList.remove('busy', 'err'), 1200); }
+    } catch { setTimeout(() => b.classList.remove('busy', 'err'), 1500); }
   });
-  $('actions').append(b);
+  return b;
+}
+for (const a of ACTIONS) $('actions').append(mkBtn(a));
+
+/* Panneau complet : liste des actions du jeu par catégorie (recherche + boutons) */
+let GAME_ACTIONS = [];
+function paintActList(filter) {
+  const box = $('act-list'); box.innerHTML = '';
+  const f = (filter || '').toLowerCase();
+  const cats = new Map();
+  for (const a of GAME_ACTIONS) {
+    if (f && !a.name.toLowerCase().includes(f) && !a.category.toLowerCase().includes(f)) continue;
+    if (!cats.has(a.category)) cats.set(a.category, []);
+    cats.get(a.category).push(a);
+  }
+  if (!cats.size) { box.innerHTML = '<p style="color:var(--dim);font-size:13px">Aucune action trouvée.</p>'; return; }
+  for (const [cat, list] of cats) {
+    const t = document.createElement('div'); t.className = 'cat-title'; t.textContent = cat + ' (' + list.length + ')';
+    const g = document.createElement('div'); g.className = 'grid g3';
+    for (const a of list) g.append(mkBtn({ action: a.name, label: a.name.replace(/^v_/, '').replace(/_/g, ' ') }, 'act-btn'));
+    box.append(t, g);
+  }
+}
+let actSearchTimer;
+$('act-search').addEventListener('input', (e) => {
+  clearTimeout(actSearchTimer);
+  actSearchTimer = setTimeout(() => paintActList(e.target.value), 200);
+});
+function loadGameActions() {
+  fetch('/actions?t=' + encodeURIComponent(token))
+    .then(r => r.json())
+    .then(list => { if (Array.isArray(list)) { GAME_ACTIONS = list; paintActList($('act-search').value); } })
+    .catch(() => undefined);
 }
 </script></body></html>
 "##;
@@ -282,8 +447,10 @@ const ACTIONS_JSON: &str = r#"[
   {"action":"v_lights","label":"Lumières","hint":""},
   {"action":"v_toggle_all_doors","label":"Portes","hint":""},
   {"action":"v_toggle_all_doorlocks","label":"Verrouiller","hint":""},
+  {"action":"v_toggle_all_portlocks","label":"Ports armes/compo.","hint":""},
   {"action":"v_flightready","label":"Prêt au vol","hint":""},
-  {"action":"v_autoland","label":"Auto-land","hint":""}
+  {"action":"v_light_amplification_toggle","label":"Ampli. lum.","hint":""},
+  {"action":"v_eject","label":"Éjecter","hint":""}
 ]"#;
 
 fn render_page() -> String {
@@ -442,12 +609,29 @@ fn respond_to(app: Option<&tauri::AppHandle>, method: &str, path: &str, _query_t
                 Err(e) => ("200 OK", serde_json::json!({ "ok": false, "error": e })),
             };
             log_action(match payload.get("error") {
-                Some(err) => format!("{} → ERREUR {err}", a.action),
-                None => format!("{} → touches envoyées", a.action),
+                Some(err) => format!("{} → REFUS {err}", a.action),
+                None => format!("{} → action déclenchée", a.action),
             });
             Some((status.to_string(), "application/json".into(), serde_json::to_vec(&payload).unwrap_or_default()))
         }
         "/events" => None, // handoff SSE (géré par l'appelant, jeton vérifié là-bas)
+        "/actions" => {
+            // Liste complète des actions du jeu (SDK) : catégories + noms, pour le panneau
+            // « Commandes » dynamique du mobile. Servie seulement aux écrans appairés.
+            let Some(app) = app else {
+                return Some(("503 Service Unavailable".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "error": "hub non initialisé" })).unwrap_or_default()));
+            };
+            use tauri::Manager;
+            let list: Vec<serde_json::Value> = app
+                .state::<crate::telemetry::TelemetryState>()
+                .0
+                .actions()
+                .iter()
+                .map(|a| serde_json::json!({ "name": a.name, "category": a.category, "holdable": a.holdable }))
+                .collect();
+            Some(("200 OK".into(), "application/json".into(), serde_json::to_vec(&list).unwrap_or_default()))
+        }
         _ => Some(("404 Not Found".into(), "text/plain".into(), b"?".to_vec())),
     }
 }
@@ -457,6 +641,15 @@ fn handle(app: tauri::AppHandle, mut stream: TcpStream) {
     if req.path == "/events" {
         respond_sse_handoff(app, stream, req.query_token);
         return;
+    }
+    // Endpoints de données : réservés aux écrans appairés (jeton en query ou dans le corps).
+    if req.path == "/actions" {
+        let tok = req.query_token.clone();
+        if !tok.as_deref().map(token_valid).unwrap_or(false) {
+            respond(&mut stream, "403 Forbidden", "application/json",
+                serde_json::to_vec(&serde_json::json!({ "error": "écran non appairé" })).unwrap_or_default());
+            return;
+        }
     }
     match respond_to(Some(&app), &req.method, &req.path, req.query_token.as_deref(), &req.body) {
         Some((status, ctype, body)) => respond(&mut stream, &status, &ctype, body),
@@ -504,21 +697,31 @@ pub fn set_enabled(on: bool) {
 mod tests {
     use super::*;
 
+    /// Les tests partagent l'état global (ENABLED, tokens) : on les sérialise.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn post(path: &str, body: &str) -> (String, String, Vec<u8>) {
+        // NB : le LOCK de sérialisation est posé par le test appelant, pas ici (Mutex non réentrant).
         respond_to(None, "POST", path, None, body.as_bytes()).expect("réponse")
+    }
+
+    fn get(path: &str) -> (String, String, Vec<u8>) {
+        respond_to(None, "GET", path, None, b"").expect("réponse")
     }
 
     #[test]
     fn hub_inactif_page_404() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_enabled(false);
-        let (status, _, _) = respond_to(None, "GET", "/", None, b"").expect("réponse");
+        let (status, _, _) = get("/");
         assert_eq!(status, "404 Not Found");
     }
 
     #[test]
     fn page_serte_avec_placeholder_remplace() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_enabled(true);
-        let (status, ctype, body) = respond_to(None, "GET", "/", None, b"").expect("réponse");
+        let (status, ctype, body) = get("/");
         assert_eq!(status, "200 OK");
         assert!(ctype.starts_with("text/html"));
         let html = String::from_utf8(body).unwrap();
@@ -530,6 +733,7 @@ mod tests {
 
     #[test]
     fn appairage_mauvais_code_403() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_enabled(true);
         let (status, _, body) = post("/pair", r#"{"code":"000000"}"#);
         assert_eq!(status, "403 Forbidden");
@@ -538,6 +742,7 @@ mod tests {
 
     #[test]
     fn appairage_code_vide_403() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_enabled(true);
         let (status, _, _) = post("/pair", r#"{"code":""}"#);
         assert_eq!(status, "403 Forbidden");
@@ -545,6 +750,7 @@ mod tests {
 
     #[test]
     fn appairage_bon_code_donne_jeton_puis_action_et_sse() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_enabled(true);
         let good = code();
         assert_eq!(good.len(), 6, "code à 6 chiffres");
