@@ -30,6 +30,11 @@ pub fn set_actions(list: Vec<HubAction>) {
     }
 }
 
+/// Nombre d'actions actuellement dans le catalogue (diagnostic).
+pub fn action_count() -> usize {
+    ACTIONS.lock().map(|a| a.len()).unwrap_or(0)
+}
+
 /// Résout une action et envoie ses touches au jeu. Retourne le libellé pour le retour visuel.
 pub fn resolve_and_send(action: &str) -> Result<String, String> {
     let list = ACTIONS.lock().map_err(|_| "catalogue verrouillé".to_string())?;

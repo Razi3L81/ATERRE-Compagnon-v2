@@ -13,6 +13,8 @@ export interface HubStatus {
   code: string;
   ips: string[];
   paired_count: number;
+  action_count: number;
+  recent_actions: string[];
 }
 
 /** Boutons du panneau « Commandes » du mobile (mêmes actions que le widget cockpit du HUD). */

@@ -22,11 +22,29 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static CODE_AT: AtomicU64 = AtomicU64::new(0);
 /// Jetons d'appairage acceptés (mobiles déjà validés).
 static TOKENS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+/// Journal des dernières actions reçues du mobile (diagnostic Réglages) : « HH:MM:SS action → résultat ».
+static ACTION_LOG: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 /// Cache de la page HTML (générée une fois).
 static PAGE_CACHE: OnceLock<String> = OnceLock::new();
 
 fn tokens() -> &'static Mutex<Vec<String>> {
     TOKENS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn action_log() -> &'static Mutex<Vec<String>> {
+    ACTION_LOG.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn log_action(line: String) {
+    if let Ok(mut v) = action_log().lock() {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let h = (ms / 3600) % 24;
+        let m = (ms / 60) % 60;
+        let s = ms % 60;
+        v.push(format!("{h:02}:{m:02}:{s:02} {line}"));
+        let n = v.len();
+        if n > 12 { v.drain(0..n - 12); }
+    }
 }
 
 fn code() -> String {
@@ -47,6 +65,10 @@ pub struct HubStatus {
     /// IPs locales du PC (pour composer l'URL + QR code côté front).
     ips: Vec<String>,
     paired_count: usize,
+    /// Nombre d'actions dans le catalogue poussé par le front (0 = catalogue jamais poussé).
+    pub action_count: usize,
+    /// Dernières actions reçues du mobile (diagnostic).
+    pub recent_actions: Vec<String>,
 }
 
 /* ------------------------------- Page servie ------------------------------- */
@@ -406,6 +428,7 @@ fn respond_to(method: &str, path: &str, _query_token: Option<&str>, body: &[u8])
                     serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "requête invalide" })).unwrap_or_default()));
             };
             if !token_valid(&a.t) {
+                log_action(format!("{} → rejeté (écran non appairé)", a.action));
                 return Some(("403 Forbidden".into(), "application/json".into(),
                     serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "écran non appairé" })).unwrap_or_default()));
             }
@@ -413,6 +436,10 @@ fn respond_to(method: &str, path: &str, _query_token: Option<&str>, body: &[u8])
                 Ok(label) => ("200 OK", serde_json::json!({ "ok": true, "label": label })),
                 Err(e) => ("200 OK", serde_json::json!({ "ok": false, "error": e })),
             };
+            log_action(match payload.get("error") {
+                Some(err) => format!("{} → ERREUR {err}", a.action),
+                None => format!("{} → touches envoyées", a.action),
+            });
             Some((status.to_string(), "application/json".into(), serde_json::to_vec(&payload).unwrap_or_default()))
         }
         "/events" => None, // handoff SSE (géré par l'appelant, jeton vérifié là-bas)
@@ -440,6 +467,8 @@ pub fn server_status() -> HubStatus {
         code: code(),
         ips,
         paired_count: tokens().lock().map(|v| v.len()).unwrap_or(0),
+        action_count: crate::mobile_binds::action_count(),
+        recent_actions: action_log().lock().map(|v| v.clone()).unwrap_or_default(),
     }
 }
 

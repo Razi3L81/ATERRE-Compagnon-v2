@@ -711,9 +711,19 @@ function hudTab(): HTMLElement {
     } else {
       hubOut.append(h('p', { class: 'error small' }, 'IP locale introuvable : vérifie ta connexion réseau.'));
     }
-    hubOut.append(h('p', { class: 'muted small' }, `${st.paired_count} écran(s) appairé(s). Le code change à chaque activation.`));
+    hubOut.append(h('p', { class: 'muted small' }, `${st.paired_count} écran(s) appairé(s) · ${st.action_count} action(s) au catalogue. Le code change à chaque activation.`));
+    // Diagnostic actions : le catalogue est-il vide ? les touches partent-elles ?
+    if (st.action_count === 0) {
+      hubOut.append(h('p', { class: 'error small' }, 'Catalogue d\u2019actions vide : règle d\u2019abord le dossier de binds (section Cockpit ci-dessus), puis re-désactive/ré-active le hub.'));
+    }
+    if (st.recent_actions.length) {
+      hubOut.append(h('p', { class: 'muted small', style: 'margin-bottom:4px' }, 'Dernières actions reçues du mobile :'));
+      for (const line of st.recent_actions.slice().reverse()) hubOut.append(h('p', { class: 'small', style: 'font-family:monospace;margin:1px 0' }, line));
+    }
   };
   const hubBtn = h('button', { class: 'btn small', type: 'button' }, hubEnabled() ? 'Désactiver le hub mobile' : 'Activer le hub mobile');
+  const hubRefresh = h('button', { class: 'btn small', type: 'button' }, '↻ Rafraîchir le diagnostic');
+  hubRefresh.addEventListener('click', () => { void hubStatus().then(paintHub).catch(() => undefined); });
   hubBtn.addEventListener('click', () => {
     void (async () => {
       const on = !hubEnabled();
@@ -730,6 +740,7 @@ function hudTab(): HTMLElement {
     h('h4', {}, 'Tableau de bord mobile (expérimental)'),
     h('p', { class: 'muted small' }, 'Transforme ton téléphone ou ta tablette en écran de cockpit déporté : boucliers, coque, carburant, vitesse en direct + boutons d’actions (train, lumières, portes…) qui utilisent tes binds Star Citizen. Même Wi-Fi, aucun compte, aucun données qui sortent du réseau local.'),
     hubBtn,
+    hubRefresh,
     hubOut,
   );
   if (hubEnabled()) void hubStatus().then(paintHub).catch(() => undefined);
