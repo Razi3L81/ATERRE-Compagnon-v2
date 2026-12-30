@@ -224,7 +224,7 @@ export const DEFS: WidgetDef[] = [
         { a: 'v_lights', label: 'Lumières' },
         { a: 'v_toggle_all_doors', label: 'Portes' },
         { a: 'v_toggle_all_doorlocks', label: 'Verrouiller' },
-        { a: 'v_toggle_all_portlocks', label: 'Écluses' },
+        { a: 'v_toggle_all_portlocks', label: 'Ports armes/compo.' },
         { a: 'v_autoland', label: 'Auto-land' },
         { a: 'v_flightready', label: 'Prêt au vol' },
         { a: 'v_light_amplification_toggle', label: 'Ampli. lum.' },

@@ -17,16 +17,18 @@ export interface HubStatus {
   recent_actions: string[];
 }
 
-/** Boutons du panneau « Commandes » du mobile (mêmes actions que le widget cockpit du HUD). */
+/** Boutons du panneau « Commandes » du mobile (mêmes actions que le widget cockpit du HUD).
+ *  Uniquement des actions existant dans le SDK de télémétrie : « v_autoland » a été retirée
+ *  (le jeu la refuse avec « action inconnue »), remplacée par l'éjection siège pilote. */
 const COCKPIT_BUTTONS: { action: string; label: string }[] = [
   { action: 'v_toggle_landing_system', label: 'Train' },
   { action: 'v_lights', label: 'Lumières' },
   { action: 'v_toggle_all_doors', label: 'Portes' },
   { action: 'v_toggle_all_doorlocks', label: 'Verrouiller' },
-  { action: 'v_toggle_all_portlocks', label: 'Écluses' },
-  { action: 'v_autoland', label: 'Auto-land' },
+  { action: 'v_toggle_all_portlocks', label: 'Ports armes/compo.' },
   { action: 'v_flightready', label: 'Prêt au vol' },
   { action: 'v_light_amplification_toggle', label: 'Ampli. lum.' },
+  { action: 'v_eject', label: 'Éjecter' },
 ];
 
 export const hubEnabled = (): boolean => lsGet<boolean>('aterre_hub_enabled', false);
