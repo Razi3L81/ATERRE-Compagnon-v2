@@ -49,7 +49,8 @@ header .mode { color: var(--dim); font-size: 12px; }
 #conn button { margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 10px;
   background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; }
 #conn .err { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 8px; }
-.grid { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); ; grid-auto-rows: 96px; }
+.grid { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 96px; align-content: start; }
+.w.inserts { outline: 3px solid var(--cyan); outline-offset: 2px; }
 .w { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 .w .lbl { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -277,8 +278,9 @@ function reflowPage(p) {
 }
 function layout() {
   const L = LAYOUT || DEFAULT_LAYOUT;
-  // Migration placement libre : attribue x/y aux widgets qui en manquent (une fois par page).
-  for (const p of L.pages) if (p.widgets.some((w) => w.x == null || w.y == null)) reflowPage(p);
+  // Approche séquence : les anciennes coordonnées x/y sont supprimées —
+  // la disposition est simplement l'ordre des tuiles.
+  for (const p of L.pages) for (const w of p.widgets) { delete w.x; delete w.y; }
   return L;
 }
 async function loadLayout() {
@@ -307,9 +309,8 @@ function makeWidget(w) {
   const d = document.createElement('div');
   d.className = 'w';
   // Placement libre : position explicite (colonne + ligne), rien ne tasse tout seul.
-  d.style.gridColumn = (w.x || 1) + ' / span ' + (w.size || 1);
-  const rows = w.h || ((w.t === 'gauge' || w.t === 'ship' || w.t === 'graph') ? 2 : 1);
-  d.style.gridRow = (w.y || 1) + ' / span ' + rows;
+  d.style.gridColumn = 'span ' + (w.size || 1);
+  d.style.gridRow = 'span ' + (w.h || ((w.t === 'gauge' || w.t === 'ship' || w.t === 'graph') ? 2 : 1));
   const label = () => d.querySelector('.lbl');
   let update = () => {};
   switch (w.t) {
@@ -605,34 +606,31 @@ function dragStart(e, d, idx) {
   d.setPointerCapture(e.pointerId);
   d.classList.add('dragging');
   d._dragged = false;
-  let last = { x: e.clientX, y: e.clientY };
-  let dropX = null, dropY = null;
+  const sx = e.clientX, sy = e.clientY;
+  let moved = false, insertAt = idx;
   const move = (ev) => {
-    if (Math.abs(ev.clientX - last.x) + Math.abs(ev.clientY - last.y) > 6) d._dragged = true;
-    last = { x: ev.clientX, y: ev.clientY };
-    // Case cible = colonne/ligne sous le doigt, magnétisée, si libre.
-    const grid = d.parentElement;
-    const gr = grid.getBoundingClientRect();
-    const L = layout();
-    const ws = L.pages[curPage].widgets;
-    const cw = gr.width / 3, ch = 96 + 8;
-    const col = Math.min(3, Math.max(1, Math.floor((ev.clientX - gr.left) / cw) + 1));
-    const row = Math.max(1, Math.round((ev.clientY - gr.top - 48) / ch) + 1);
-    const size = ws[idx].size || 1;
-    dropX = col; dropY = row;
-    d.style.gridColumn = col + ' / span ' + size;
-    d.style.gridRow = String(row);
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+    moved = true; d._dragged = true;
+    let target = null;
+    for (const sib of [...d.parentElement.children]) {
+      if (sib === d) continue;
+      const r = sib.getBoundingClientRect();
+      if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 6 && ev.clientY <= r.bottom + 6) target = sib;
+    }
+    for (const sib of [...d.parentElement.children]) sib.classList.toggle('inserts', sib === target);
+    insertAt = target ? Number(target.dataset.idx) : idx;
   };
   const up = () => {
     d.classList.remove('dragging');
-    d.removeEventListener('pointermove', move); d.removeEventListener('pointerup', up);
-    const ws = layout().pages[curPage].widgets;
-    if (dropX != null && dropY != null && (dropX !== ws[idx].x || dropY !== ws[idx].y)) {
-      ws[idx].x = dropX; ws[idx].y = dropY;
-      renderWidgets(); saveLayout();
-    } else {
-      renderWidgets(); // rafraîchit les positions
+    d.removeEventListener('pointermove', move);
+    d.removeEventListener('pointerup', up);
+    for (const sib of d.parentElement.children) sib.classList.remove('inserts');
+    if (moved && insertAt !== idx) {
+      const ws = layout().pages[curPage].widgets;
+      const [m] = ws.splice(idx, 1);
+      ws.splice(insertAt, 0, m);
     }
+    renderWidgets(); saveLayout();
   };
   d.addEventListener('pointermove', move);
   d.addEventListener('pointerup', up);

@@ -209,9 +209,17 @@
   var GAP = 8;
   var ROW_H = 96;
   var NCOLS = 3;
-  var SCREEN_PAD = 16;
+  var DEVICE_PRESETS = [
+    { name: "iPhone (390\xD7844)", w: 390, h: 844 },
+    { name: "iPhone Pro Max (430\xD7932)", w: 430, h: 932 },
+    { name: "Android classique (360\xD7800)", w: 360, h: 800 },
+    { name: "Android grand (412\xD7915)", w: 412, h: 915 },
+    { name: "iPad (820\xD71180)", w: 820, h: 1180 },
+    { name: "iPad Pro (1024\xD71366)", w: 1024, h: 1366 }
+  ];
   var DEVICE_W = 390;
-  var cellWc = () => (DEVICE_W - SCREEN_PAD - (NCOLS - 1) * GAP) / NCOLS;
+  var wSize = (w) => Math.min(NCOLS, Math.max(1, w.size || 1));
+  var wRows = (w) => Math.min(3, Math.max(1, w.h || (w.t === "gauge" || w.t === "ship" || w.t === "graph" ? 2 : 1)));
   var WIDGET_TYPES = [
     { t: "gauge", label: "\u{1F3AF} Jauge" },
     { t: "bar", label: "\u25AC Barre" },
@@ -225,19 +233,17 @@
   ];
   var DEFAULT_LAYOUT = { pages: [
     { name: "Vol", widgets: [
-      { t: "ship", size: 2, label: "Boucliers" },
+      { t: "ship", label: "Boucliers", size: 2 },
       { t: "gauge", field: "hull" },
       { t: "gauge", field: "h2_fuel" },
       { t: "gauge", field: "qt_fuel" },
-      { t: "value", field: "speed" },
+      { t: "value", field: "speed", size: 1 },
       { t: "value", field: "qt_eta" },
       { t: "graph", field: "speed", size: 3 },
       { t: "button", action: "v_toggle_landing_system", label: "Train" },
       { t: "button", action: "v_lights", label: "Lumi\xE8res" },
       { t: "button", action: "v_toggle_all_doors", label: "Portes" },
-      { t: "button", action: "v_toggle_all_doorlocks", label: "Verrouiller" },
-      { t: "button", action: "v_flightready", label: "Pr\xEAt au vol" },
-      { t: "button", action: "v_light_amplification_toggle", label: "Ampli. lum." }
+      { t: "button", action: "v_flightready", label: "Pr\xEAt au vol" }
     ] },
     { name: "Puissance", widgets: [
       { t: "pip", field: "pwr_weapons" },
@@ -259,35 +265,20 @@
       { t: "value", field: "qt_dest", size: 2 },
       { t: "value", field: "qt_dist" },
       { t: "value", field: "qt_eta" },
-      { t: "button", action: "v_eject", label: "\xC9jecter" }
+      { t: "toggle", action: "v_power_set_shields_on", action2: "v_power_set_shields_off", label: "Boucliers" }
     ] }
   ] };
   var norm = (l) => {
     const j = l;
-    const out = j?.pages?.length ? { pages: j.pages.map((p) => ({ name: p.name || "Page", widgets: p.widgets || [] })), device: j.device } : JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+    const out = j?.pages?.length ? { device: j.device, pages: j.pages.map((p) => ({ name: p.name || "Page", widgets: (p.widgets || []).map((w) => {
+      const { x: _x, y: _y, ...rest } = w;
+      void _x;
+      void _y;
+      return rest;
+    }) })) } : JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
     if (!out.device || !out.device.w || !out.device.h) out.device = { w: 390, h: 844 };
-    for (const p of out.pages) if (p.widgets.some((w) => w.x == null || w.y == null)) reflowPage(p);
     return out;
   };
-  var wSize = (w) => w.size || 1;
-  var wRows = (w) => w.h || (w.t === "gauge" || w.t === "ship" || w.t === "graph" ? 2 : 1);
-  function findFreeCell(widgets, size, rows, from = null) {
-    for (let y = 1; y < 200; y++) {
-      for (let x = 1; x <= 4 - size; x++) {
-        if (!widgets.some((o) => o !== from && (o.y ?? 1) < y + rows && (o.y ?? 1) + wRows(o) > y && (o.x ?? 1) < x + size && (o.x ?? 1) + wSize(o) > x)) return { x, y };
-      }
-    }
-    return { x: 1, y: 200 };
-  }
-  function reflowPage(p) {
-    const placed = [];
-    for (const w of p.widgets) {
-      const cell = findFreeCell(placed, wSize(w), wRows(w));
-      w.x = cell.x;
-      w.y = cell.y;
-      placed.push(w);
-    }
-  }
   function injectStyles() {
     if (document.getElementById("deckcss")) return;
     const st = document.createElement("style");
@@ -297,73 +288,70 @@
   font: 500 14px/1.45 system-ui, 'Segoe UI', sans-serif; }
 #deck .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #12161e; border-bottom: 1px solid #232a36; }
 #deck .bar h2 { margin: 0; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; }
+#deck .bar h2 .gridv { color: #35b9c6; font-size: 11px; text-transform: none; letter-spacing: 0; }
 #deck .bar .sp { flex: 1; }
 #deck .btn2 { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
 #deck .btn2:hover { border-color: #d1232a; }
 #deck .btn2.on { border-color: #d1232a; color: #35b9c6; background: rgba(209,35,42,.12); }
 #deck .body { flex: 1; display: flex; min-height: 0; }
 #deck .left { width: 240px; overflow: auto; background: #0e1218; border-right: 1px solid #232a36; padding: 10px; }
-#deck .main { flex: 1; overflow: auto; padding: 14px; }
-#deck .right { width: 260px; overflow: auto; background: #0e1218; border-left: 1px solid #232a36; padding: 10px; }
+#deck .main { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 14px; }
+#deck .right { width: 280px; overflow: auto; background: #0e1218; border-left: 1px solid #232a36; padding: 10px; }
+#deck .preview-hint { color: #7d8a9b; font-size: 12px; margin: 0 0 10px; }
 #deck .pages-list button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent;
   color: #d9e0e8; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 #deck .pages-list button.on { background: #181d27; border-color: #232a36; }
 #deck .pal button { display: block; width: 100%; margin-bottom: 6px; text-align: left; background: #181d27;
   border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
 #deck .pal button:hover { border-color: #d1232a; }
-#deck .grid { position: relative; display: block; width: 100%; min-height: 400px; }
-/* Placement libre : le widget garde SA position (colonne + ligne + hauteur via --x/--y/--sy). Pas de flux qui tasse. */
-#deck .w { position: absolute; display: flex; flex-direction: column; }
-#deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; user-select: none; }
-#deck .w.sel { border-color: #d1232a; }
+
+/* cadre appareil : proportions de l'\xE9cran, mis \xE0 l'\xE9chelle sans scroll ni d\xE9formation */
+#deck .devbar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+#deck .devbar select, #deck .devbar input { background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+#deck .devbar input { width: 64px; }
+#deck .devbar .dim { color: #7d8a9b; font-size: 12px; }
+#deck .devwrap { }
+#deck .device { background: #06080b; border: 2px solid #232a36; border-radius: 18px; padding: 10px; transform-origin: top left; }
+#deck .dscreen { overflow: hidden; border-radius: 10px; background: #0b0e13; padding: 8px; }
+#deck .dscreen::-webkit-scrollbar { width: 8px; }
+#deck .dscreen::-webkit-scrollbar-thumb { background: #232a36; border-radius: 4px; }
+
+/* la grille : S\xC9QUENCE auto-tass\xE9e (aucune coordonn\xE9e) */
+#deck .grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: ${ROW_H}px; gap: ${GAP}px; align-content: start; }
+#deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative;
+  min-height: 0; min-width: 0; user-select: none; overflow: hidden; display: flex; flex-direction: column; }
 #deck .w .lbl { color: #7d8a9b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 #deck .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
 #deck .w .hbar { height: 5px; border-radius: 3px; background: #232a36; margin-top: 7px; overflow: hidden; }
 #deck .w .hbar i { display: block; height: 100%; width: 0; background: #33d17a; border-radius: 3px; }
-#deck .w.editing { border-style: dashed; border-color: rgba(53,185,198,.45); cursor: move; }
+#deck .w svg { flex: 1; min-height: 0; width: 100%; }
+#deck canvas { width: 100%; height: 100%; display: block; flex: 1; min-height: 0; }
 #deck .w.sel { box-shadow: 0 0 0 1px #d1232a; }
+#deck .w.editing { border-style: dashed; border-color: rgba(53,185,198,.45); cursor: move; }
 #deck .w.dragging { opacity: .85; box-shadow: 0 10px 30px rgba(0,0,0,.55); z-index: 10; }
+#deck .w.inserts::before { content: ''; position: absolute; inset: -8px 0 auto 0; height: 0; border-top: 3px solid #35b9c6; z-index: 8; margin-top: -3px; }
 #deck .delx { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; display: none; z-index: 6;
   background: rgba(224,52,58,.18); border: 1px solid rgba(224,52,58,.55); color: #ff9b9e; border-radius: 6px;
   font-size: 11px; cursor: pointer; align-items: center; justify-content: center; }
 #deck .w.editing .delx { display: flex; }
-#deck .rsz { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; display: none; z-index: 6; cursor: nwse-resize;
-  background: linear-gradient(135deg, transparent 45%, rgba(53,185,198,.85) 45% 52%, transparent 52% 62%, rgba(53,185,198,.85) 62% 69%, transparent 69%); }
-#deck .w.editing .rsz { display: block; }
-#deck .ph { position: absolute; border: 2px dashed #35b9c6; border-radius: 12px; background: rgba(53,185,198,.07); }
-#deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #d1232a;
-  border-radius: 12px; opacity: .9; box-shadow: 0 10px 28px rgba(0,0,0,.55); display: flex; align-items: center;
-  justify-content: center; color: #7d8a9b; font-size: 13px; font-weight: 600; }
-#deck .w.act { cursor: pointer; }
-#deck .act-badge { position: absolute; top: -10px; left: 10px; background: #181d27; border: 1px solid #232a36;
-  color: #35b9c6; border-radius: 8px; padding: 1px 6px; font-size: 11px; z-index: 3; }
 #deck .w.flash-ok { border-color: #33d17a !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
 #deck .w.flash-err { border-color: #e0343a !important; box-shadow: 0 0 10px rgba(224,52,58,.35); }
-#deck .preview-hint { color: #7d8a9b; font-size: 12px; margin: 0 0 10px; }
-#deck .devbar { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-#deck .devbar select, #deck .devbar input { background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
-#deck .devbar input { width: 64px; }
-#deck .devbar .dim { color: #7d8a9b; font-size: 12px; }
-#deck .devwrap { width: fit-content; height: fit-content; }
-#deck .device { background: #06080b; border: 2px solid #232a36; border-radius: 18px; padding: 10px; transform-origin: top left; }
-#deck .device .dscreen { overflow: hidden; border: 0; border-radius: 10px; background: #0b0e13; padding: 8px; }
-#deck .device .dscreen .grid { width: 100%; grid-template-columns: repeat(3, 1fr); }
-#deck .device .dscreen::-webkit-scrollbar { width: 8px; }
-#deck .device .dscreen::-webkit-scrollbar-thumb { background: #232a36; border-radius: 4px; }
-#deck canvas { width: 100%; height: 100%; display: block; flex: 1; min-height: 0; }
-#deck .w svg { flex: 1; min-height: 0; width: 100%; }
+#deck .act-badge { position: absolute; top: 5px; left: 8px; color: #35b9c6; font-size: 11px; z-index: 3; opacity: .9; }
+#deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #35b9c6;
+  border-radius: 10px; opacity: .92; box-shadow: 0 10px 28px rgba(0,0,0,.55); padding: 6px 12px; color: #d9e0e8; font-size: 12px; font-weight: 600; }
+
 #deck .prop { margin-bottom: 10px; }
 #deck .prop label { display: block; color: #7d8a9b; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
 #deck .prop select, #deck .prop input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; }
-body.deck-noselect { user-select: none; }
 #deck .acur { background: #181d27; border: 1px solid #232a36; border-left: 3px solid #35b9c6; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #7d8a9b; margin-bottom: 6px; }
 #deck .acur b { color: #35b9c6; font-family: ui-monospace, monospace; }
 #deck .apick input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; margin-bottom: 6px; }
-#deck .alist { max-height: 340px; overflow: auto; border: 1px solid #232a36; border-radius: 8px; }
+#deck .alist { max-height: 300px; overflow: auto; border: 1px solid #232a36; border-radius: 8px; }
 #deck .alist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #1a2029; color: #d9e0e8; padding: 7px 10px; font-size: 12px; cursor: pointer; }
 #deck .alist button:hover { background: #181d27; }
 #deck .alist button.on { color: #35b9c6; background: #181d27; }
 #deck .acat { padding: 5px 10px 3px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #7d8a9b; background: #0e1218; position: sticky; top: 0; }
+body.deck-noselect { user-select: none; }
 `;
     document.head.append(st);
   }
@@ -378,42 +366,38 @@ body.deck-noselect { user-select: none; }
     let update = () => void 0;
     switch (w.t) {
       case "gauge": {
-        d.classList.add("gauge");
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svg.setAttribute("viewBox", "0 0 100 62");
-        const mkPath = (cls, stroke) => {
-          const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-          p.setAttribute("d", "M 14 54 A 40 40 0 1 1 86 54");
-          p.setAttribute("fill", "none");
-          p.setAttribute("stroke-width", "9");
-          p.setAttribute("stroke-linecap", "round");
-          p.setAttribute("pathLength", "100");
-          p.setAttribute("stroke", stroke);
-          if (cls) p.setAttribute("class", cls);
-          return p;
+        const p = (stroke) => {
+          const e = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          e.setAttribute("d", "M 14 54 A 40 40 0 1 1 86 54");
+          e.setAttribute("fill", "none");
+          e.setAttribute("stroke-width", "9");
+          e.setAttribute("stroke-linecap", "round");
+          e.setAttribute("pathLength", "100");
+          e.setAttribute("stroke", stroke);
+          return e;
         };
-        svg.append(mkPath("", "#232a36"));
-        const arc = mkPath("arc", "#33d17a");
+        svg.append(p("#232a36"));
+        const arc = p("#33d17a");
         arc.setAttribute("stroke-dasharray", "0 100");
         svg.append(arc);
-        const lbl = mk("lbl", w.label || fieldLabel(w.field));
-        const val = mk("val", "\u2014");
-        d.append(svg, lbl, val);
+        const gv = mk("val", "\u2014");
+        gv.style.fontSize = "16px";
+        d.append(mk("lbl", w.label || fieldLabel(w.field)), svg, gv);
         update = (snap2) => {
           const f = w.field ? vals(snap2)[w.field] : void 0;
           const frac = f?.frac != null ? Math.max(0, Math.min(1, f.frac)) : null;
           arc.setAttribute("stroke-dasharray", (frac == null ? 0 : Math.round(frac * 100)) + " 100");
           arc.setAttribute("stroke", frac == null ? "#7d8a9b" : frac < 0.15 ? "#e0343a" : frac < 0.35 ? "#e3a72f" : "#33d17a");
-          val.textContent = f ? f.text || "\u2014" : "\u2014";
+          gv.textContent = f ? f.text || "\u2014" : "\u2014";
         };
         break;
       }
       case "bar": {
-        d.append(mk("lbl", w.label || fieldLabel(w.field)), mk("val", "\u2014"), (() => {
-          const b = h("div", { class: "hbar" });
-          b.append(h("i"));
-          return b;
-        })());
+        const b = h("div", { class: "hbar" });
+        b.append(h("i"));
+        d.append(mk("lbl", w.label || fieldLabel(w.field)), mk("val", "\u2014"), b);
         const val = d.querySelector(".val"), fill = d.querySelector(".hbar i");
         update = (snap2) => {
           const f = w.field ? vals(snap2)[w.field] : void 0;
@@ -433,32 +417,31 @@ body.deck-noselect { user-select: none; }
         break;
       }
       case "pip": {
-        d.append(mk("lbl", w.label || fieldLabel(w.field)));
-        const box = h("div", { style: "display:flex;gap:3px;margin-top:6px" });
-        d.append(box);
+        const box = h("div", { style: "display:flex;gap:3px;margin-top:8px;flex:1;align-items:stretch" });
+        d.append(mk("lbl", w.label || fieldLabel(w.field)), box);
         update = (snap2) => {
           const f = w.field ? vals(snap2)[w.field] : void 0;
           const n = f?.num != null ? Math.round(f.num) : null, max = f?.max != null ? Math.round(f.max) : null;
           clear(box);
-          if (max) for (let i = 0; i < max; i++) box.append(h("i", { style: `flex:1;height:14px;border-radius:2px;background:${i < (n || 0) ? "#35b9c6" : "#232a36"}` }));
+          if (max) for (let i = 0; i < max; i++) box.append(h("i", { style: `flex:1;border-radius:2px;background:${i < (n || 0) ? "#35b9c6" : "#232a36"}` }));
           else box.textContent = "\u2014";
         };
         break;
       }
       case "lamp": {
-        d.append(
-          mk("lbl", w.label || fieldLabel(w.field)),
-          h("div", { style: "margin-top:8px" }, h("span", { class: "lampdot", style: "display:inline-block;width:18px;height:18px;border-radius:50%;background:#232a36" })),
-          mk("val", "\u2014")
-        );
+        d.append(mk("lbl", w.label || fieldLabel(w.field)), h(
+          "div",
+          { style: "flex:1;display:flex;align-items:center" },
+          h("span", { class: "lampdot", style: "display:inline-block;width:18px;height:18px;border-radius:50%;background:#232a36" })
+        ), mk("val", "\u2014"));
         const dot = d.querySelector(".lampdot"), val = d.querySelector(".val");
+        val.style.fontSize = "13px";
         update = (snap2) => {
           const f = w.field ? vals(snap2)[w.field] : void 0;
-          const on = f?.on === true;
+          const on = stateOn(f);
           dot.style.background = on ? "#e0343a" : "#232a36";
           dot.style.boxShadow = on ? "0 0 8px #e0343a" : "none";
           val.textContent = f ? f.text || (on ? "alerte" : "nominal") : "\u2014";
-          val.style.fontSize = "13px";
           val.style.color = on ? "#e0343a" : "#7d8a9b";
         };
         break;
@@ -466,34 +449,29 @@ body.deck-noselect { user-select: none; }
       case "graph": {
         d.append(mk("lbl", w.label || fieldLabel(w.field)));
         const cv = document.createElement("canvas");
-        cv.height = 70;
         d.append(cv);
         update = () => drawGraph(cv, w.field && graphSamples.get(w.field) || []);
         break;
       }
       case "ship": {
-        d.append(mk("lbl", w.label || "Boucliers"));
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svg.setAttribute("viewBox", "0 0 120 70");
-        svg.style.width = "100%";
-        const rect = (x, y, w2, h2, fill) => {
+        svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+        const rect = (x, y, w2, h2) => {
           const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
           r.setAttribute("x", String(x));
           r.setAttribute("y", String(y));
           r.setAttribute("width", String(w2));
           r.setAttribute("height", String(h2));
-          r.setAttribute("rx", "3");
-          r.setAttribute("fill", fill);
+          r.setAttribute("rx", "4");
+          r.setAttribute("fill", "#232a36");
           svg.append(r);
           return r;
         };
-        rect(30, 10, 60, 50, "#181d27");
-        const hull = svg.lastChild;
-        hull.setAttribute("rx", "6");
-        hull.setAttribute("stroke", "#232a36");
-        const fl = rect(20, 10, 9, 50, "#232a36"), fr = rect(91, 10, 9, 50, "#232a36");
-        const ff = rect(30, 2, 60, 7, "#232a36"), fb = rect(30, 61, 60, 7, "#232a36");
-        d.append(svg);
+        const hull = rect(30, 10, 60, 50);
+        hull.setAttribute("stroke", "#181d27");
+        const fl = rect(20, 10, 9, 50), fr = rect(91, 10, 9, 50), ff = rect(30, 2, 60, 7), fb = rect(30, 61, 60, 7);
+        d.append(mk("lbl", w.label || "Boucliers"), svg);
         update = (snap2) => {
           const v = vals(snap2);
           for (const [el, f] of [[fl, v.shield_left], [fr, v.shield_right], [ff, v.shield_front], [fb, v.shield_back]]) {
@@ -504,7 +482,6 @@ body.deck-noselect { user-select: none; }
         break;
       }
       case "toggle": {
-        d.classList.add("toggle");
         d.append(mk("lbl", w.label || "Toggle"), mk("val", "\u2014"));
         const val = d.querySelector(".val");
         val.style.fontSize = "26px";
@@ -525,8 +502,7 @@ body.deck-noselect { user-select: none; }
         d.style.padding = "0";
         d.style.border = "0";
         d.style.background = "none";
-        const b = h("button", { class: "btn2", style: "width:100%;height:100%;min-height:52px" }, w.label || w.action || "?");
-        d.append(b);
+        d.append(h("button", { class: "btn2", style: "width:100%;height:100%;min-height:52px;" }, w.label || w.action || "?"));
         break;
       }
     }
@@ -542,17 +518,14 @@ body.deck-noselect { user-select: none; }
     if (typeof f.num === "number") return f.num > 0;
     return false;
   }
-  function fieldLabel(id) {
-    if (!id) return "\u2014";
-    const meta = FIELDS_CACHE.find((f) => f.id === id);
-    return meta ? meta.long_label || meta.label : id || "\u2014";
-  }
+  var FIELDS_CACHE = [];
+  var ACTIONS_CACHE = [];
   var graphSamples = /* @__PURE__ */ new Map();
   function sampleGraphs(snap2) {
     const v = snap2?.values || {};
     for (const w of layout.pages[curPage]?.widgets || []) {
       if (w.t !== "graph" || !w.field) continue;
-      const f = w.field ? v[w.field] : void 0;
+      const f = v[w.field];
       if (f?.num != null) {
         const arr = graphSamples.get(w.field) || [];
         arr.push(f.num);
@@ -564,7 +537,7 @@ body.deck-noselect { user-select: none; }
   function drawGraph(cv, samples) {
     const ctx = cv.getContext("2d");
     if (!ctx) return;
-    const W = cv.clientWidth || 300, H = cv.clientHeight || 70;
+    const W = cv.clientWidth || 300, H = cv.clientHeight || 60;
     cv.width = W * devicePixelRatio;
     cv.height = H * devicePixelRatio;
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
@@ -587,17 +560,26 @@ body.deck-noselect { user-select: none; }
     ctx.stroke();
     ctx.lineWidth = 1;
   }
-  function buildActionPicker(onPick, current) {
+  function fieldLabel(id) {
+    if (!id) return "\u2014";
+    const meta = FIELDS_CACHE.find((f) => f.id === id);
+    return meta ? meta.long_label || meta.label : id || "\u2014";
+  }
+  function buildActionPicker(onPick, current, withNone = false) {
     const wrap = h("div", { class: "apick" });
-    const cur = h("div", { class: "acur" });
-    const paintCur = () => {
-      clear(cur);
-      if (current) cur.append("\u26A1 Action actuelle : ", h("b", {}, current));
-      else cur.append("Aucune action \u2014 widget indicatif");
+    let cur = current;
+    const banner = h("div", { class: "acur" });
+    const paintBanner = () => {
+      clear(banner);
+      if (cur) banner.append("\u26A1 Action courante : ", h("b", {}, cur));
+      else banner.append(withNone ? "Aucune action" : "Action non d\xE9finie");
     };
-    paintCur();
+    paintBanner();
     const input = h("input", { type: "search", placeholder: "\u{1F50D} Rechercher une action\u2026" });
     const list = h("div", { class: "alist" });
+    const markSel = (name) => {
+      for (const b of [...list.querySelectorAll("button")]) b.classList.toggle("on", b.dataset.aname === name);
+    };
     const renderList = () => {
       clear(list);
       const q = input.value.trim().toLowerCase();
@@ -610,35 +592,33 @@ body.deck-noselect { user-select: none; }
       for (const [cat, items] of [...cats.entries()].sort()) {
         list.append(h("div", { class: "acat" }, cat));
         for (const a of items) {
-          const b = h("button", { type: "button", class: current === a.name ? "on" : "" }, a.name);
+          const b = h("button", { type: "button", class: cur === a.name ? "on" : "", "data-aname": a.name }, a.name);
           b.addEventListener("click", () => {
-            current = a.name;
+            cur = a.name;
             onPick(a.name);
             markSel(a.name);
-            paintCur();
+            paintBanner();
           });
           list.append(b);
         }
       }
-      if (!list.children.length) list.append(h("p", { class: "preview-hint" }, "Aucune action trouv\xE9e."));
-    };
-    const markSel = (name) => {
-      for (const b of [...list.querySelectorAll("button")]) b.classList.toggle("on", b.textContent === name);
+      if (!list.children.length) list.append(h("p", { class: "preview-hint", style: "padding:8px" }, "Aucune action trouv\xE9e."));
     };
     input.addEventListener("input", renderList);
     renderList();
-    wrap.append(cur, input, list);
+    wrap.append(banner, input, list);
     return wrap;
   }
   function buildFieldPicker(onPick, current, withNone = false) {
     const wrap = h("div", { class: "apick" });
-    const cur = h("div", { class: "acur" });
-    const paintCur = () => {
-      clear(cur);
-      if (current) cur.append("Reli\xE9 \xE0 : ", h("b", {}, fieldLabel(current)), " ", h("span", { style: "opacity:.7" }, "(" + current + ")"));
-      else cur.append("Aucun champ \u2014 \xE9tat interne / valeur \xAB \u2014 \xBB");
+    let cur = current;
+    const banner = h("div", { class: "acur" });
+    const paintBanner = () => {
+      clear(banner);
+      if (cur) banner.append("Champ reli\xE9 : ", h("b", {}, fieldLabel(cur)), " ", h("span", { style: "opacity:.7" }, "(" + cur + ")"));
+      else banner.append("Aucun champ");
     };
-    paintCur();
+    paintBanner();
     const input = h("input", { type: "search", placeholder: "\u{1F50D} Rechercher un champ\u2026" });
     const list = h("div", { class: "alist" });
     const renderList = () => {
@@ -653,41 +633,33 @@ body.deck-noselect { user-select: none; }
       for (const [kind, items] of [...cats.entries()].sort()) {
         list.append(h("div", { class: "acat" }, kind));
         for (const f of items) {
-          const b = h("button", { type: "button", class: current === f.id ? "on" : "", "data-fid": f.id }, (f.long_label || f.label) + (f.unit ? " (" + f.unit + ")" : ""));
+          const b = h(
+            "button",
+            { type: "button", class: cur === f.id ? "on" : "", "data-fid": f.id },
+            (f.long_label || f.label) + (f.unit ? " (" + f.unit + ")" : "")
+          );
           b.addEventListener("click", () => {
-            current = f.id;
+            cur = f.id;
             onPick(f.id);
-            markSel(f.id);
-            paintCur();
+            renderList();
+            paintBanner();
           });
           list.append(b);
         }
       }
-      if (!list.children.length) list.append(h("p", { class: "preview-hint" }, "Aucun champ trouv\xE9."));
-    };
-    const markSel = (id) => {
-      for (const b of [...list.querySelectorAll("button")]) b.classList.toggle("on", b.dataset.fid === id);
+      if (!list.children.length) list.append(h("p", { class: "preview-hint", style: "padding:8px" }, "Aucun champ trouv\xE9."));
     };
     input.addEventListener("input", renderList);
     renderList();
-    wrap.append(cur, input, list);
+    wrap.append(banner, input, list);
     return wrap;
   }
   var layout = norm(loadHubLayout());
   var curPage = 0;
   var selected = null;
   var editMode = false;
-  var FIELDS_CACHE = [];
-  var ACTIONS_CACHE = [];
+  var dragJustNow = false;
   var cleanupFns = [];
-  var DEVICE_PRESETS = [
-    { name: "iPhone (390\xD7844)", w: 390, h: 844 },
-    { name: "iPhone Pro Max (430\xD7932)", w: 430, h: 932 },
-    { name: "Android classique (360\xD7800)", w: 360, h: 800 },
-    { name: "Android grand (412\xD7915)", w: 412, h: 915 },
-    { name: "iPad (820\xD71180)", w: 820, h: 1180 },
-    { name: "iPad Pro (1024\xD71366)", w: 1024, h: 1366 }
-  ];
   function openDeckEditor() {
     injectStyles();
     const root = document.createElement("div");
@@ -695,7 +667,6 @@ body.deck-noselect { user-select: none; }
     document.body.append(root);
     document.body.style.overflow = "hidden";
     let built = [];
-    let dragJustNow = false;
     const close = () => {
       root.remove();
       document.body.style.overflow = "";
@@ -712,33 +683,28 @@ body.deck-noselect { user-select: none; }
     window.addEventListener("aterre-telemetry", onTel);
     cleanupFns.push(() => window.removeEventListener("aterre-telemetry", onTel));
     void Tel.catalog().then((f) => {
-      FIELDS_CACHE = f;
+      FIELDS_CACHE.push(...f);
       paintPreview();
       paintProps();
     });
     void Tel.actions().then((a) => {
-      ACTIONS_CACHE = a;
+      ACTIONS_CACHE.push(...a);
       paintProps();
     });
     const savedMsg = h("span", { style: "color:#33d17a;font-size:12px;display:none" }, "\u2713 pouss\xE9 au hub");
-    const editBtn = h("button", { class: "btn2", type: "button", title: "Mode \xE9dition : d\xE9placer, redimensionner, supprimer les tuiles" }, "\u270F\uFE0F \xC9dition");
-    const tidyBtn = h("button", { class: "btn2", type: "button", title: "Ranger toutes les tuiles proprement (comble les trous)" }, "\u{1F9F9} Ranger");
-    tidyBtn.addEventListener("click", () => {
-      reflowPage(layout.pages[curPage]);
-      paintAll();
-    });
+    const editBtn = h("button", { class: "btn2", type: "button", title: "Mode \xE9dition : d\xE9placer (glisser), largeur/hauteur (r\xE9glages \xE0 droite), supprimer" }, "\u270F\uFE0F \xC9dition");
     editBtn.addEventListener("click", () => {
       editMode = !editMode;
       editBtn.classList.toggle("on", editMode);
       editBtn.textContent = editMode ? "\u2713 Quitter l\u2019\xE9dition" : "\u270F\uFE0F \xC9dition";
       paintPreview();
+      if (editMode) paintProps();
     });
     const bar = h(
       "div",
       { class: "bar" },
-      h("h2", {}, "\u2708 \xC9diteur du tableau de bord mobile", h("span", { style: "color:#35b9c6;font-size:11px" }, " \xB7 v3 grid")),
+      h("h2", {}, "\u2708 \xC9diteur du tableau de bord mobile ", h("span", { class: "gridv" }, "\xB7 v4 s\xE9quence")),
       editBtn,
-      tidyBtn,
       savedMsg,
       h("span", { class: "sp" }),
       h("button", { class: "btn2", type: "button", onclick: () => {
@@ -771,13 +737,14 @@ body.deck-noselect { user-select: none; }
           if (!name) return;
           layout.pages.push({ name, widgets: [] });
           curPage = layout.pages.length - 1;
+          selected = null;
           paintAll();
         } }, "+ Page"),
         h("button", { class: "btn2", type: "button", onclick: () => {
           const name = window.prompt("Nouveau nom :", layout.pages[curPage]?.name || "");
           if (!name) return;
           layout.pages[curPage].name = name;
-          paintAll();
+          paintPages();
         } }, "\u270E"),
         h("button", { class: "btn2", type: "button", onclick: () => {
           if (layout.pages.length <= 1) {
@@ -787,19 +754,20 @@ body.deck-noselect { user-select: none; }
           if (!window.confirm("Supprimer \xAB " + layout.pages[curPage].name + " \xBB ?")) return;
           layout.pages.splice(curPage, 1);
           curPage = 0;
+          selected = null;
           paintAll();
         } }, "\u{1F5D1}")
       ),
-      h("p", { class: "preview-hint", style: "margin-top:16px" }, "Widgets \u2014 clic pour ajouter"),
+      h("p", { class: "preview-hint", style: "margin-top:16px" }, "Widgets \u2014 clic pour ajouter (en fin de page)"),
       (() => {
         const pal = h("div", { class: "pal" });
         for (const p of WIDGET_TYPES) {
           pal.append(h("button", { type: "button", onclick: () => {
-            const w = p.t === "button" ? { t: "button", action: "v_lights", label: "Lumi\xE8res" } : p.t === "toggle" ? { t: p.t, action: "v_power_set_shields_on", action2: "v_power_set_shields_off", label: "Toggle" } : { t: p.t, field: defaultFieldFor(p.t), size: 1 };
-            if (p.t === "ship" || p.t === "graph") w.size = 2;
-            const cell = findFreeCell(layout.pages[curPage].widgets, wSize(w), wRows(w));
-            w.x = cell.x;
-            w.y = cell.y;
+            const w = p.t === "button" ? { t: "button", action: "v_lights", label: "Lumi\xE8res" } : p.t === "toggle" ? { t: "toggle", action: "v_power_set_shields_on", action2: "v_power_set_shields_off", label: "Boucliers" } : { t: p.t, field: defaultFieldFor(p.t) };
+            if (p.t === "ship" || p.t === "graph") {
+              w.size = 2;
+              w.h = 2;
+            }
             layout.pages[curPage].widgets.push(w);
             selected = layout.pages[curPage].widgets.length - 1;
             paintAll();
@@ -808,11 +776,28 @@ body.deck-noselect { user-select: none; }
         return pal;
       })()
     );
+    function defaultFieldFor(t) {
+      if (t === "pip") return "pwr_weapons";
+      if (t === "lamp") return "ann_shld";
+      if (t === "graph") return "speed";
+      if (t === "toggle" || t === "ship") return "hull";
+      return "hull";
+    }
     const grid = h("div", { class: "grid" });
     const screen = h("div", { class: "dscreen" }, grid);
     const device = h("div", { class: "device" }, screen);
-    const deviceWrap = h("div", { class: "devwrap" }, device);
+    const deviceWrap = h("div", { style: "flex:0 0 auto;overflow:hidden" }, device);
     let deviceScale = 1;
+    function fitDevice() {
+      const dw = layout.device?.w || 390, dh = layout.device?.h || 844;
+      const availW = Math.max(240, main.clientWidth - 46);
+      const availH = Math.max(240, main.clientHeight - 118);
+      deviceScale = Math.min(availW / (dw + 24), availH / (dh + 24), 1.6);
+      device.style.transform = "scale(" + deviceScale + ")";
+      deviceWrap.style.width = (dw + 24) * deviceScale + "px";
+      deviceWrap.style.height = (dh + 24) * deviceScale + "px";
+      deviceWrap.style.marginLeft = Math.max(0, (availW - (dw + 24) * deviceScale) / 2) + "px";
+    }
     const devSel = h("select");
     const devW = h("input", { type: "number", min: "240", max: "1600", title: "Largeur logique en px" });
     const devH = h("input", { type: "number", min: "320", max: "2160", title: "Hauteur logique en px" });
@@ -826,22 +811,6 @@ body.deck-noselect { user-select: none; }
       fitDevice();
       paintPreview();
     };
-    function fitDevice() {
-      const w = layout.device?.w || 390, hh = layout.device?.h || 844;
-      const availW = Math.max(200, main.clientWidth - 40);
-      const availH = Math.max(200, main.clientHeight - 90);
-      deviceScale = Math.min(availW / (w + 24), availH / (hh + 24), 1.6);
-      device.style.transform = "scale(" + deviceScale + ")";
-      deviceWrap.style.width = (w + 24) * deviceScale + "px";
-      deviceWrap.style.height = (hh + 24) * deviceScale + "px";
-      deviceWrap.style.marginLeft = Math.max(0, (availW - (w + 24) * deviceScale) / 2) + "px";
-    }
-    const ro = new ResizeObserver(() => {
-      fitDevice();
-      paintPreview();
-    });
-    ro.observe(document.body);
-    cleanupFns.push(() => ro.disconnect());
     devSel.append(h("option", { value: "" }, "\u{1F4F1} Appareil\u2026"));
     for (const p of DEVICE_PRESETS) {
       const o = h("option", { value: p.w + "x" + p.h }, p.name);
@@ -858,6 +827,9 @@ body.deck-noselect { user-select: none; }
       applyDevice(w, hh);
       devSel.value = "";
     });
+    const ro = new ResizeObserver(() => fitDevice());
+    ro.observe(document.body);
+    cleanupFns.push(() => ro.disconnect());
     const devbar = h(
       "div",
       { class: "devbar" },
@@ -871,25 +843,12 @@ body.deck-noselect { user-select: none; }
     const main = h(
       "div",
       { class: "main" },
-      h("p", { class: "preview-hint" }, "Aper\xE7u en direct aux proportions de ton appareil. Mode \u270F\uFE0F \xC9dition : glisse une tuile pour la d\xE9placer (les autres ne bougent pas), coin \u21F2 pour la redimensionner, \u2715 pour supprimer. Hors \xE9dition, un clic sur une tuile ouvre ses r\xE9glages."),
+      h("p", { class: "preview-hint" }, "Les tuiles remplissent la grille dans l\u2019ordre \u2014 jamais de trou, jamais de chevauchement. \u270F\uFE0F \xC9dition : glisse une tuile DEVANT une autre pour la placer, \u2715 pour supprimer. Hors \xE9dition, un clic ouvre les r\xE9glages."),
       devbar,
       deviceWrap
     );
     const props = h("div", { class: "right" });
     root.append(bar, h("div", { class: "body" }, left, main, props));
-    function defaultFieldFor(t) {
-      if (t === "pip") return "pwr_weapons";
-      if (t === "lamp") return "ann_shld";
-      return "hull";
-    }
-    function positionWidget(d, w) {
-      const cellW = cellWc();
-      const size = wSize(w), sy = wRows(w);
-      d.style.left = ((w.x ?? 1) - 1) * (cellW + GAP) + "px";
-      d.style.top = ((w.y ?? 1) - 1) * (ROW_H + GAP) + "px";
-      d.style.width = size * cellW + (size - 1) * GAP + "px";
-      d.style.height = sy * ROW_H + (sy - 1) * GAP + "px";
-    }
     function paintAll() {
       paintPages();
       paintPreview();
@@ -906,77 +865,56 @@ body.deck-noselect { user-select: none; }
         } }, p.name + " (" + p.widgets.length + ")"));
       });
     }
-    function startMove(e, d, idx) {
+    function startDrag(e, d, fromIdx) {
       e.preventDefault();
       const startX = e.clientX, startY = e.clientY;
-      const w0 = layout.pages[curPage].widgets[idx];
       let moved = false;
-      let nx = w0.x ?? 1, ny = w0.y ?? 1;
-      d.classList.add("dragging");
-      const move = (ev) => {
-        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) / (deviceScale || 1) < 6) return;
-        moved = true;
-        const sr = screen.getBoundingClientRect();
-        if (ev.clientY > sr.bottom - 48) screen.scrollTop += 10;
-        else if (ev.clientY < sr.top + 48) screen.scrollTop -= 10;
-        const gr = grid.getBoundingClientRect();
-        const k = deviceScale || 1;
-        const cellW = cellWc();
-        const lx = (ev.clientX - gr.left) / k;
-        const ly = (ev.clientY - gr.top) / k + screen.scrollTop;
-        nx = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.round((lx - cellW / 2) / (cellW + GAP)) + 1));
-        ny = Math.max(1, Math.floor((ly - 20) / (ROW_H + GAP)) + 1);
-        positionWidget(d, { ...w0, x: nx, y: ny });
+      let insertAt = fromIdx;
+      const ghost = h("div", { class: "ghost" }, "\u283F " + (d.querySelector(".lbl")?.textContent || "tuile"));
+      root.append(ghost);
+      const moveGhost = (x, y) => {
+        ghost.style.left = x + 12 + "px";
+        ghost.style.top = y - 12 + "px";
       };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        d.classList.remove("dragging");
-        if (moved) {
-          if (nx !== w0.x || ny !== w0.y) {
-            w0.x = nx;
-            w0.y = ny;
-            dragJustNow = true;
-            window.setTimeout(() => {
-              dragJustNow = false;
-            }, 350);
-          }
-          paintAll();
-        } else {
-          positionWidget(d, w0);
+      moveGhost(e.clientX, e.clientY);
+      const move = (ev) => {
+        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
+        moved = true;
+        document.body.classList.add("deck-noselect");
+        d.classList.add("dragging");
+        moveGhost(ev.clientX, ev.clientY);
+        const tiles = [...grid.children];
+        let target = null;
+        for (const sib of tiles) {
+          if (sib === d) continue;
+          const r = sib.getBoundingClientRect();
+          if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 6 && ev.clientY <= r.bottom + 6) target = sib;
         }
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
-    }
-    function startResize(e, d, w) {
-      e.preventDefault();
-      e.stopPropagation();
-      const startX = e.clientX, startY = e.clientY;
-      const k = deviceScale || 1;
-      const baseW = d.offsetWidth, baseH = d.offsetHeight;
-      let moved = false;
-      d.classList.add("dragging");
-      const move = (ev) => {
-        const dx = (ev.clientX - startX) / k, dy = (ev.clientY - startY) / k;
-        if (!moved && Math.abs(dx) + Math.abs(dy) < 6) return;
-        moved = true;
-        const cellW = cellWc();
-        w.size = Math.min(NCOLS, Math.max(1, Math.round((baseW + dx + GAP) / (cellW + GAP))));
-        w.h = Math.min(6, Math.max(1, Math.round((baseH + dy + GAP) / (ROW_H + GAP))));
-        positionWidget(d, w);
+        for (const sib of tiles) sib.classList.toggle("inserts", !!(sib === target && sib !== d));
+        insertAt = target ? Number(target.dataset.idx) : fromIdx;
       };
       const up = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        ghost.remove();
+        document.body.classList.remove("deck-noselect");
         d.classList.remove("dragging");
-        if (moved) {
+        for (const sib of grid.children) sib.classList.remove("inserts");
+        if (moved && insertAt !== fromIdx) {
+          const ws = layout.pages[curPage].widgets;
+          const [moved2] = ws.splice(fromIdx, 1);
+          ws.splice(insertAt, 0, moved2);
+          selected = insertAt;
           dragJustNow = true;
           window.setTimeout(() => {
             dragJustNow = false;
           }, 350);
+          paintAll();
+        } else if (!moved) {
+          selected = fromIdx;
+          paintPreview();
+          paintProps();
         }
-        paintAll();
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
@@ -987,25 +925,18 @@ body.deck-noselect { user-select: none; }
       const snap2 = lastTelemetry();
       const page = layout.pages[curPage];
       if (!page) return;
-      screen.style.overflowY = editMode ? "auto" : "hidden";
-      let maxRow = 1;
-      for (const w of page.widgets) maxRow = Math.max(maxRow, (w.y ?? 1) + wRows(w) - 1);
-      grid.style.minHeight = Math.max(maxRow, 9) * (ROW_H + GAP) + "px";
-      const cellW = cellWc();
-      grid.style.backgroundImage = editMode ? "repeating-linear-gradient(to right, rgba(53,185,198,.14) 0 1px, transparent 1px " + (cellW + GAP) + "px),repeating-linear-gradient(to bottom, rgba(53,185,198,.14) 0 1px, transparent 1px " + (ROW_H + GAP) + "px)" : "none";
       page.widgets.forEach((w, i) => {
         const bw = buildWidget(w);
         const d = bw.el;
+        d.style.gridColumn = "span " + wSize(w);
+        d.style.gridRow = "span " + wRows(w);
         if (i === selected) d.classList.add("sel");
         if (editMode) d.classList.add("editing");
         d.dataset.idx = String(i);
-        positionWidget(d, w);
-        if (w.action || w.action2) {
-          if (w.t !== "button") {
-            d.classList.add("act");
-            const title = w.t === "toggle" ? "Toggle : " + (w.action || "?") + " / " + (w.action2 || "?") : "Action au clic : " + (w.action || "?");
-            d.append(h("span", { class: "act-badge", title }, "\u26A1"));
-          }
+        if ((w.action || w.action2) && w.t !== "button") {
+          d.classList.add("act");
+          const title = w.t === "toggle" ? "Toggle : " + (w.action || "?") + " / " + (w.action2 || "?") : "Action au clic : " + (w.action || "?");
+          d.append(h("span", { class: "act-badge", title }, "\u26A1"));
         }
         if (editMode) {
           const delx = h("button", { class: "delx", type: "button", title: "Supprimer cette tuile" }, "\u2715");
@@ -1016,24 +947,21 @@ body.deck-noselect { user-select: none; }
             paintAll();
           });
           d.append(delx);
-          const rsz = h("div", { class: "rsz", title: "Glisser pour redimensionner" });
-          rsz.addEventListener("pointerdown", (e) => startResize(e, d, w));
-          d.append(rsz);
         }
         d.addEventListener("pointerdown", (e) => {
           if (!editMode || e.button !== 0) return;
-          if (e.target.closest(".delx, .rsz")) return;
-          startMove(e, d, i);
+          if (e.target.closest(".delx")) return;
+          startDrag(e, d, i);
         });
         d.addEventListener("click", (e) => {
           if (dragJustNow) return;
-          if (e.target.closest(".delx, .rsz")) return;
+          if (e.target.closest(".delx")) return;
           selected = i;
           paintPreview();
           paintProps();
         });
         grid.append(d);
-        built.push({ ...bw, w });
+        built.push(bw);
       });
       for (const b of built) b.update(snap2);
       if (!page.widgets.length) grid.append(h("p", { class: "preview-hint" }, "Page vide : ajoute des widgets depuis la palette \xE0 gauche."));
@@ -1042,38 +970,80 @@ body.deck-noselect { user-select: none; }
       clear(props);
       const w = selected != null ? layout.pages[curPage].widgets[selected] : null;
       if (!w) {
-        props.append(h("p", { class: "preview-hint" }, "S\xE9lectionne un widget pour \xE9diter ses propri\xE9t\xE9s."));
+        props.append(h("p", { class: "preview-hint" }, "S\xE9lectionne une tuile pour \xE9diter ses r\xE9glages."));
         return;
       }
-      props.append(h("p", { class: "preview-hint" }, "Widget \xAB " + w.t + " \xBB"));
+      props.append(h(
+        "p",
+        { class: "preview-hint" },
+        "Tuile \xAB " + (w.label || w.t) + " \xBB",
+        editMode ? null : h("span", { style: "opacity:.7" }, " \u2014 passe en \u270F\uFE0F \xC9dition pour la d\xE9placer/supprimer")
+      ));
       if (w.t === "button") {
-        const picker = buildActionPicker((name) => {
-          w.action = name;
-          paintPreview();
-          saveHubLayout(layout);
-        }, w.action);
-        props.append(h("div", { class: "prop" }, h("label", {}, "Action du jeu (recherche)"), picker));
-      } else if (w.t !== "ship") {
-        if (w.t === "toggle") {
-          const none = h(
-            "button",
-            { class: "btn2", type: "button", style: "margin-bottom:6px" },
-            w.field ? "Revenir \xE0 l\u2019\xE9tat interne (retirer " + w.field + ")" : "\xC9tat interne (aucun champ)"
-          );
-          none.addEventListener("click", () => {
-            w.field = void 0;
+        props.append(h(
+          "div",
+          { class: "prop" },
+          h("label", {}, "Action du jeu (recherche)"),
+          buildActionPicker((name) => {
+            w.action = name;
             paintPreview();
-            paintProps();
             saveHubLayout(layout);
-          });
-          props.append(h("div", { class: "prop" }, h("label", {}, "Source de l\u2019\xE9tat ON/OFF"), none));
+          }, w.action)
+        ));
+      } else if (w.t === "toggle") {
+        props.append(h(
+          "div",
+          { class: "prop" },
+          h("label", {}, "\u26A1 Action ON (activation)"),
+          buildActionPicker((name) => {
+            w.action = name;
+            paintPreview();
+            saveHubLayout(layout);
+          }, w.action)
+        ));
+        props.append(h(
+          "div",
+          { class: "prop" },
+          h("label", {}, "\u26A1 Action OFF (d\xE9sactivation)"),
+          buildActionPicker((name) => {
+            w.action2 = name;
+            paintPreview();
+            saveHubLayout(layout);
+          }, w.action2)
+        ));
+        props.append(h(
+          "div",
+          { class: "prop" },
+          h("label", {}, "Source de l\u2019\xE9tat ON/OFF (optionnel)"),
+          buildFieldPicker((id) => {
+            w.field = id;
+            paintPreview();
+            saveHubLayout(layout);
+          }, w.field)
+        ));
+      } else if (w.t !== "ship") {
+        props.append(h(
+          "div",
+          { class: "prop" },
+          h("label", {}, "Champ de t\xE9l\xE9m\xE9trie (recherche)"),
+          buildFieldPicker((id) => {
+            w.field = id;
+            paintPreview();
+            saveHubLayout(layout);
+          }, w.field)
+        ));
+        if (w.t !== "gauge") {
+          props.append(h(
+            "div",
+            { class: "prop" },
+            h("label", {}, "\u26A1 Action au clic (optionnel)"),
+            buildActionPicker((name) => {
+              w.action = name;
+              paintPreview();
+              saveHubLayout(layout);
+            }, w.action, true)
+          ));
         }
-        const fpick = buildFieldPicker((id) => {
-          w.field = id;
-          paintPreview();
-          saveHubLayout(layout);
-        }, w.field);
-        props.append(h("div", { class: "prop" }, h("label", {}, "Champ de t\xE9l\xE9m\xE9trie (recherche)"), fpick));
       }
       const lab = h("input", { type: "text", placeholder: "Libell\xE9 personnalis\xE9 (optionnel)", value: w.label || "" });
       lab.addEventListener("change", () => {
@@ -1083,66 +1053,61 @@ body.deck-noselect { user-select: none; }
       });
       props.append(h("div", { class: "prop" }, h("label", {}, "Libell\xE9"), lab));
       const sizeSel = h("select");
-      for (const s of [1, 2, 3]) sizeSel.append(h("option", { value: String(s), selected: (w.size || 1) === s }, s === 1 ? "1 colonne" : s === 2 ? "2 colonnes" : "3 colonnes (pleine largeur)"));
+      for (const s of [1, 2, 3]) sizeSel.append(h(
+        "option",
+        { value: String(s), selected: wSize(w) === s },
+        s === 1 ? "Petite \u2014 1 colonne" : s === 2 ? "Large \u2014 2 colonnes" : "Pleine largeur \u2014 3 colonnes"
+      ));
       sizeSel.addEventListener("change", () => {
         w.size = Number(sizeSel.value);
         paintPreview();
         saveHubLayout(layout);
       });
-      props.append(h("div", { class: "prop" }, h("label", {}, "Taille"), sizeSel));
-      if (w.t === "toggle") {
-        const noneOn = h(
-          "button",
-          { class: "btn2", type: "button", style: "margin-bottom:6px" },
-          w.action ? "Retirer (" + w.action + ")" : "Aucune action ON"
-        );
-        noneOn.addEventListener("click", () => {
-          w.action = void 0;
-          paintPreview();
-          paintProps();
-          saveHubLayout(layout);
-        });
-        const pickOn = buildActionPicker((name) => {
-          w.action = name;
-          paintPreview();
-          saveHubLayout(layout);
-        }, w.action);
-        props.append(h("div", { class: "prop" }, h("label", {}, "\u26A1 Action ON (activation)"), noneOn, pickOn));
-        const noneOff = h(
-          "button",
-          { class: "btn2", type: "button", style: "margin-bottom:6px" },
-          w.action2 ? "Retirer (" + w.action2 + ")" : "Aucune action OFF"
-        );
-        noneOff.addEventListener("click", () => {
-          w.action2 = void 0;
-          paintPreview();
-          paintProps();
-          saveHubLayout(layout);
-        });
-        const pickOff = buildActionPicker((name) => {
-          w.action2 = name;
-          paintPreview();
-          saveHubLayout(layout);
-        }, w.action2);
-        props.append(h("div", { class: "prop" }, h("label", {}, "\u26A1 Action OFF (d\xE9sactivation)"), noneOff, pickOff));
-      } else if (w.t !== "button") {
-        const none = h(
-          "button",
-          { class: "btn2", type: "button", style: "margin-bottom:6px" },
-          w.action ? "Retirer l\u2019action (" + w.action + ")" : "Aucune action (widget indicatif)"
-        );
-        none.addEventListener("click", () => {
-          w.action = void 0;
-          paintPreview();
-          paintProps();
-          saveHubLayout(layout);
-        });
-        const picker = buildActionPicker((name) => {
-          w.action = name;
-          paintPreview();
-          saveHubLayout(layout);
-        }, w.action);
-        props.append(h("div", { class: "prop" }, h("label", {}, "\u26A1 Action au clic (optionnel)"), none, picker));
+      props.append(h("div", { class: "prop" }, h("label", {}, "Largeur"), sizeSel));
+      const hSel = h("select");
+      for (const r of [1, 2, 3]) hSel.append(h(
+        "option",
+        { value: String(r), selected: wRows(w) === r },
+        r === 1 ? "Basse \u2014 1 ligne" : r === 2 ? "Normale \u2014 2 lignes" : "Haute \u2014 3 lignes"
+      ));
+      hSel.addEventListener("change", () => {
+        w.h = Number(hSel.value);
+        paintPreview();
+        saveHubLayout(layout);
+      });
+      props.append(h("div", { class: "prop" }, h("label", {}, "Hauteur"), hSel));
+      if (selected != null) {
+        const ws = layout.pages[curPage].widgets;
+        props.append(h(
+          "div",
+          { class: "prop" },
+          h("label", {}, "Position dans la s\xE9quence"),
+          h(
+            "div",
+            { style: "display:flex;gap:6px" },
+            h("button", { class: "btn2", type: "button", style: "flex:1", disabled: selected === 0 ? true : null, onclick: () => {
+              if (selected > 0) {
+                const [m] = ws.splice(selected, 1);
+                ws.splice(selected - 1, 0, m);
+                selected = selected - 1;
+                paintAll();
+              }
+            } }, "\u25C0 Reculer"),
+            h("button", { class: "btn2", type: "button", style: "flex:1", disabled: selected >= ws.length - 1 ? true : null, onclick: () => {
+              if (selected < ws.length - 1) {
+                const [m] = ws.splice(selected, 1);
+                ws.splice(selected + 1, 0, m);
+                selected = selected + 1;
+                paintAll();
+              }
+            } }, "Avancer \u25B6")
+          )
+        ));
+        props.append(h("button", { class: "btn2", type: "button", style: "width:100%;color:#ff9b9e;border-color:rgba(224,52,58,.5)", onclick: () => {
+          ws.splice(selected, 1);
+          selected = null;
+          paintAll();
+        } }, "\u{1F5D1} Supprimer cette tuile"));
       }
     }
     applyDevice(layout.device?.w || 390, layout.device?.h || 844);
