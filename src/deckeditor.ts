@@ -22,7 +22,7 @@ import { loadHubLayout, saveHubLayout } from './hub';
 
 interface Widget { t: string; field?: string; action?: string; label?: string; size?: number; x?: number; y?: number; h?: number }
 interface DeckPage { name: string; widgets: Widget[] }
-interface DeckLayout { pages: DeckPage[] }
+interface DeckLayout { pages: DeckPage[]; device?: { w: number; h: number } }
 
 const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
@@ -73,8 +73,9 @@ const DEFAULT_LAYOUT: DeckLayout = { pages: [
 const norm = (l: unknown): DeckLayout => {
   const j = l as DeckLayout | null;
   const out: DeckLayout = j?.pages?.length
-    ? { pages: j.pages.map((p) => ({ name: p.name || 'Page', widgets: p.widgets || [] })) }
+    ? { pages: j.pages.map((p) => ({ name: p.name || 'Page', widgets: p.widgets || [] })), device: j.device }
     : JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  if (!out.device || !out.device.w || !out.device.h) out.device = { w: 390, h: 844 };
   // Migration placement libre : si un widget n'a pas de position (x, y), on range la page
   // une bonne fois (sans tassement ultérieur — les positions deviennent la vérité).
   for (const p of out.pages) if (p.widgets.some((w) => w.x == null || w.y == null)) reflowPage(p);
@@ -161,11 +162,23 @@ function injectStyles() {
 #deck .w.flash-ok { border-color: #33d17a !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
 #deck .w.flash-err { border-color: #e0343a !important; box-shadow: 0 0 10px rgba(224,52,58,.35); }
 #deck .preview-hint { color: #7d8a9b; font-size: 12px; margin: 0 0 10px; }
+#deck .devbar { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+#deck .devbar select, #deck .devbar input { background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+#deck .devbar input { width: 64px; }
+#deck .devbar .dim { color: #7d8a9b; font-size: 12px; }
+#deck .devwrap { width: fit-content; height: fit-content; }
+#deck .device { background: #06080b; border: 2px solid #232a36; border-radius: 18px; padding: 10px; transform-origin: top left; }
+#deck .device .dscreen { overflow: hidden; border: 1px solid #1a2029; border-radius: 10px; background: #0b0e13; padding: 8px; }
+#deck .device .dscreen .grid { width: 100%; grid-template-columns: repeat(3, 1fr); }
+#deck .device .dscreen::-webkit-scrollbar { width: 8px; }
+#deck .device .dscreen::-webkit-scrollbar-thumb { background: #232a36; border-radius: 4px; }
 #deck canvas { width: 100%; display: block; }
 #deck .prop { margin-bottom: 10px; }
 #deck .prop label { display: block; color: #7d8a9b; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
 #deck .prop select, #deck .prop input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; }
 body.deck-noselect { user-select: none; }
+#deck .acur { background: #181d27; border: 1px solid #232a36; border-left: 3px solid #35b9c6; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #7d8a9b; margin-bottom: 6px; }
+#deck .acur b { color: #35b9c6; font-family: ui-monospace, monospace; }
 #deck .apick input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; margin-bottom: 6px; }
 #deck .alist { max-height: 340px; overflow: auto; border: 1px solid #232a36; border-radius: 8px; }
 #deck .alist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #1a2029; color: #d9e0e8; padding: 7px 10px; font-size: 12px; cursor: pointer; }
@@ -343,6 +356,13 @@ function drawGraph(cv: HTMLCanvasElement, samples: number[]) {
    la liste en direct (nom + catégorie). */
 function buildActionPicker(onPick: (name: string) => void, current?: string): HTMLElement {
   const wrap = h('div', { class: 'apick' });
+  const cur = h('div', { class: 'acur' });
+  const paintCur = () => {
+    clear(cur);
+    if (current) cur.append('⚡ Action actuelle : ', h('b', {}, current));
+    else cur.append('Aucune action — widget indicatif');
+  };
+  paintCur();
   const input = h('input', { type: 'search', placeholder: '🔍 Rechercher une action…' }) as HTMLInputElement;
   const list = h('div', { class: 'alist' });
   const renderList = () => {
@@ -358,7 +378,7 @@ function buildActionPicker(onPick: (name: string) => void, current?: string): HT
       list.append(h('div', { class: 'acat' }, cat));
       for (const a of items) {
         const b = h('button', { type: 'button', class: current === a.name ? 'on' : '' }, a.name);
-        b.addEventListener('click', () => { onPick(a.name); markSel(a.name); });
+        b.addEventListener('click', () => { current = a.name; onPick(a.name); markSel(a.name); paintCur(); });
         list.append(b);
       }
     }
@@ -369,7 +389,7 @@ function buildActionPicker(onPick: (name: string) => void, current?: string): HT
   };
   input.addEventListener('input', renderList);
   renderList();
-  wrap.append(input, list);
+  wrap.append(cur, input, list);
   return wrap;
 }
 
@@ -380,6 +400,15 @@ let selected: number | null = null;
 let FIELDS_CACHE: TelFieldMeta[] = [];
 let ACTIONS_CACHE: { name: string; category: string; holdable: boolean }[] = [];
 let cleanupFns: (() => void)[] = [];
+/* Préréglages d'appareils pour l'aperçu (largeur × hauteur CSS en px, stockés dans le layout). */
+const DEVICE_PRESETS: { name: string; w: number; h: number }[] = [
+  { name: 'iPhone (390×844)', w: 390, h: 844 },
+  { name: 'iPhone Pro Max (430×932)', w: 430, h: 932 },
+  { name: 'Android classique (360×800)', w: 360, h: 800 },
+  { name: 'Android grand (412×915)', w: 412, h: 915 },
+  { name: 'iPad (820×1180)', w: 820, h: 1180 },
+  { name: 'iPad Pro (1024×1366)', w: 1024, h: 1366 },
+];
 
 export function openDeckEditor(): void {
   injectStyles();
@@ -462,12 +491,60 @@ export function openDeckEditor(): void {
     })(),
   );
 
-  /* zone centrale : la grille (DOM stable) */
+  /* zone centrale : cadre appareil (proportions conservées, mis à l'échelle SANS scroll) + grille */
   const grid = h('div', { class: 'grid' });
+  const screen = h('div', { class: 'dscreen' }, grid);
+  const device = h('div', { class: 'device' }, screen);
+  const deviceWrap = h('div', { class: 'devwrap' }, device);
+  let deviceScale = 1; // échelle appliquée au cadre (le drag en tient compte)
+  const devSel = h('select') as HTMLSelectElement;
+  const devW = h('input', { type: 'number', min: '240', max: '1600', title: 'Largeur logique en px' }) as HTMLInputElement;
+  const devH = h('input', { type: 'number', min: '320', max: '2160', title: 'Hauteur logique en px' }) as HTMLInputElement;
+  const applyDevice = (w: number, hh: number) => {
+    layout.device = { w, h: hh };
+    screen.style.width = w + 'px';
+    screen.style.height = hh + 'px';
+    devW.value = String(w); devH.value = String(hh);
+    fitDevice();
+  };
+  // Met le cadre à l'échelle pour tenir DANS la zone disponible, sans scroll ni déformation.
+  function fitDevice() {
+    const w = layout.device?.w || 390, hh = layout.device?.h || 844;
+    const availW = Math.max(200, main.clientWidth - 40);
+    const availH = Math.max(200, main.clientHeight - 90);
+    deviceScale = Math.min(availW / (w + 24), availH / (hh + 24), 1.6);
+    device.style.transform = 'scale(' + deviceScale + ')';
+    // Le wrapper occupe la taille RÉELLE (échelonnée) : zéro scroll de la zone centrale.
+    deviceWrap.style.width = (w + 24) * deviceScale + 'px';
+    deviceWrap.style.height = (hh + 24) * deviceScale + 'px';
+    deviceWrap.style.marginLeft = Math.max(0, (availW - (w + 24) * deviceScale) / 2) + 'px';
+  }
+  const ro = new ResizeObserver(() => fitDevice());
+  ro.observe(document.body);
+  cleanupFns.push(() => ro.disconnect());
+  devSel.append(h('option', { value: '' }, '📱 Appareil…'));
+  for (const p of DEVICE_PRESETS) {
+    const o = h('option', { value: p.w + 'x' + p.h }, p.name);
+    if (layout.device?.w === p.w && layout.device?.h === p.h) (o as HTMLOptionElement).selected = true;
+    devSel.append(o);
+  }
+  devSel.addEventListener('change', () => {
+    const [w, hh] = (devSel.value || '').split('x').map(Number);
+    if (w && hh) applyDevice(w, hh);
+  });
+  for (const inp of [devW, devH]) inp.addEventListener('change', () => {
+    const w = Math.max(240, Math.min(1600, Number(devW.value) || 390));
+    const hh = Math.max(320, Math.min(2160, Number(devH.value) || 844));
+    applyDevice(w, hh);
+    devSel.value = '';
+  });
+  const devbar = h('div', { class: 'devbar' },
+    h('span', { class: 'dim' }, '📱 Proportions de ton écran :'),
+    devSel, devW, h('span', { class: 'dim' }, '×'), devH, h('span', { class: 'dim' }, 'px (logique)'));
   const main = h('div', { class: 'main' },
-    h('p', { class: 'preview-hint' }, 'Aperçu en direct. Déplace un widget par sa poignée ',
+    h('p', { class: 'preview-hint' }, 'Aperçu en direct aux proportions de ton appareil (mis à l\u2019échelle, sans scroll). Déplace un widget par sa poignée ',
       h('b', { style: 'color:#35b9c6' }, '⠿'), ' (en haut du widget) · clic = sélection · taille via ⇔ ou à droite.'),
-    grid);
+    devbar, deviceWrap);
 
   /* colonne propriétés */
   const props = h('div', { class: 'right' });
@@ -518,12 +595,16 @@ export function openDeckEditor(): void {
 
     const move = (ev: PointerEvent) => {
       moveGhost(ev.clientX, ev.clientY);
-      // Case cible calée sur le COIN HAUT-GAUCHE du fantôme (cohérent avec ce que tu vois).
+      // Case cible calée sur le COIN HAUT-GAUCHE du fantôme. Le cadre est mis à l'échelle :
+      // on repasse en coordonnées logiques (÷ échelle) avant de calculer colonne/ligne.
       const gr = grid.getBoundingClientRect();
-      const CELL_W = 220 + 10, CELL_H = 96 + 10;
+      const k = deviceScale || 1;
+      const lx = (ev.clientX - rect.width / 2 - gr.left) / k;
+      const ly = (ev.clientY - 16 - gr.top) / k;
+      const CELL_W = (gr.width + 10) / 3, CELL_H = 96 + 10;
       const size = wSize(w0), sy = wRows(w0);
-      const col = Math.min(4 - size, Math.max(1, Math.floor((ev.clientX - rect.width / 2 - gr.left) / CELL_W) + 1));
-      const row = Math.max(1, Math.floor((ev.clientY - 16 - gr.top) / CELL_H) + 1);
+      const col = Math.min(4 - size, Math.max(1, Math.floor(lx / CELL_W) + 1));
+      const row = Math.max(1, Math.floor(ly / CELL_H) + 1);
       // Emplacement seulement si TOUTE la zone (sy lignes × size colonnes) est libre.
       const others = layout.pages[curPage].widgets.filter((_, j) => j !== fromIdx);
       const blocked = others.some((o) => (o.y ?? 1) < row + sy && (o.y ?? 1) + wRows(o) > row
@@ -647,5 +728,7 @@ export function openDeckEditor(): void {
     }
   }
 
+  applyDevice(layout.device?.w || 390, layout.device?.h || 844);
+  applyDevice(layout.device?.w || 390, layout.device?.h || 844);
   paintAll();
 }
