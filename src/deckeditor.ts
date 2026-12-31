@@ -27,6 +27,11 @@ interface DeckLayout { pages: DeckPage[]; device?: { w: number; h: number } }
 /* Métriques partagées PC/mobile : 3 colonnes, ligne logique de 96px, écart 8px.
    PC et mobile rendent EXACTEMENT la même grille aux mêmes coordonnées. */
 const GAP = 8, ROW_H = 96, NCOLS = 3;
+// Largeur d'une colonne dérivée de l'appareil choisi ((1024-16-16)/3), PAS mesurée
+// sur le DOM : déterministe, identique au mobile, insensible au timing du rendu.
+const SCREEN_PAD = 16;
+let DEVICE_W = 390;
+const cellWc = () => (DEVICE_W - SCREEN_PAD - (NCOLS - 1) * GAP) / NCOLS;
 
 const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
@@ -518,8 +523,16 @@ export function openDeckEditor(): void {
   const savedMsg = h('span', { style: 'color:#33d17a;font-size:12px;display:none' }, '✓ poussé au hub');
   const editBtn = h('button', { class: 'btn2', type: 'button', title: 'Mode édition : déplacer, redimensionner, supprimer les tuiles' }, '✏️ Édition');
   const tidyBtn = h('button', { class: 'btn2', type: 'button', title: 'Ranger toutes les tuiles proprement (comble les trous)' }, '🧹 Ranger');
+  let tidyArmed = 0;
   tidyBtn.addEventListener('click', () => {
-    if (!window.confirm('Ranger la page : toutes les tuiles seront réalignées sans trous. Continuer ?')) return;
+    if (Date.now() - tidyArmed > 3000) {
+      tidyArmed = Date.now();
+      tidyBtn.textContent = '🧹 Confirmer ?';
+      tidyBtn.classList.add('on');
+      window.setTimeout(() => { tidyArmed = 0; tidyBtn.textContent = '🧹 Ranger'; tidyBtn.classList.remove('on'); }, 3000);
+      return;
+    }
+    tidyArmed = 0; tidyBtn.textContent = '🧹 Ranger'; tidyBtn.classList.remove('on');
     reflowPage(layout.pages[curPage]);
     paintAll();
   });
@@ -592,10 +605,12 @@ export function openDeckEditor(): void {
   const devH = h('input', { type: 'number', min: '320', max: '2160', title: 'Hauteur logique en px' }) as HTMLInputElement;
   const applyDevice = (w: number, hh: number) => {
     layout.device = { w, h: hh };
+    DEVICE_W = w;
     screen.style.width = w + 'px';
     screen.style.height = hh + 'px';
     devW.value = String(w); devH.value = String(hh);
     fitDevice();
+    paintPreview();
   };
   // Met le cadre à l'échelle pour tenir DANS la zone disponible, sans scroll ni déformation.
   function fitDevice() {
@@ -609,7 +624,7 @@ export function openDeckEditor(): void {
     deviceWrap.style.height = (hh + 24) * deviceScale + 'px';
     deviceWrap.style.marginLeft = Math.max(0, (availW - (w + 24) * deviceScale) / 2) + 'px';
   }
-  const ro = new ResizeObserver(() => { fitDevice(); for (const b of built) positionWidget(b.el, b.w); });
+  const ro = new ResizeObserver(() => { fitDevice(); paintPreview(); });
   ro.observe(document.body);
   cleanupFns.push(() => ro.disconnect());
   devSel.append(h('option', { value: '' }, '📱 Appareil…'));
@@ -647,8 +662,7 @@ export function openDeckEditor(): void {
 
   /* Positionne un widget en absolu : mêmes métriques que le mobile (ROW_H fixe). */
   function positionWidget(d: HTMLElement, w: Widget) {
-    const gw = grid.clientWidth || 360;
-    const cellW = (gw - (NCOLS - 1) * GAP) / NCOLS;
+    const cellW = cellWc();
     const size = wSize(w), sy = wRows(w);
     d.style.left = ((w.x ?? 1) - 1) * (cellW + GAP) + 'px';
     d.style.top = ((w.y ?? 1) - 1) * (ROW_H + GAP) + 'px';
@@ -684,7 +698,7 @@ export function openDeckEditor(): void {
       // La tuile suit le POINTEUR : centre-X sous le curseur, coin haut ~20px au-dessus.
       const gr = grid.getBoundingClientRect();
       const k = deviceScale || 1;
-      const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+      const cellW = cellWc();
       const lx = (ev.clientX - gr.left) / k;
       const ly = (ev.clientY - gr.top) / k + screen.scrollTop;
       nx = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.round((lx - cellW / 2) / (cellW + GAP)) + 1));
@@ -722,7 +736,7 @@ export function openDeckEditor(): void {
       const dx = (ev.clientX - startX) / k, dy = (ev.clientY - startY) / k;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 6) return;
       moved = true;
-      const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+      const cellW = cellWc();
       w.size = Math.min(NCOLS, Math.max(1, Math.round((baseW + dx + GAP) / (cellW + GAP))));
       w.h = Math.min(6, Math.max(1, Math.round((baseH + dy + GAP) / (ROW_H + GAP))));
       positionWidget(d, w);
@@ -754,7 +768,7 @@ export function openDeckEditor(): void {
     let maxRow = 1;
     for (const w of page.widgets) maxRow = Math.max(maxRow, (w.y ?? 1) + wRows(w) - 1);
     grid.style.minHeight = Math.max(maxRow, 9) * (ROW_H + GAP) + 'px';
-    const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+    const cellW = cellWc();
     grid.style.backgroundImage = editMode
       ? 'repeating-linear-gradient(to right, rgba(53,185,198,.14) 0 1px, transparent 1px ' + (cellW + GAP) + 'px),'
         + 'repeating-linear-gradient(to bottom, rgba(53,185,198,.14) 0 1px, transparent 1px ' + (ROW_H + GAP) + 'px)'
@@ -857,7 +871,6 @@ export function openDeckEditor(): void {
     }
   }
 
-  applyDevice(layout.device?.w || 390, layout.device?.h || 844);
   applyDevice(layout.device?.w || 390, layout.device?.h || 844);
   paintAll();
 }
