@@ -173,7 +173,8 @@ body.deck-noselect { user-select: none; }
    La grille n'est jamais reconstruite par la télémétrie. */
 function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot | null) => void } {
   const d = h('div', { class: 'w' });
-  d.style.gridColumn = 'span ' + (w.size || 1);
+  // Position via variables CSS (--x/--y/--s, posées par paintPreview) — jamais de style inline
+  // gridColumn ici : un style inline écraserait la règle de placement libre.
   const vals = (snap: TelSnapshot | null) => (snap?.values || {}) as Record<string, any>;
   const mk = (cls: string, txt: string) => { const e = h('div', { class: cls }); e.textContent = txt; return e; };
   let update: (snap: TelSnapshot | null) => void = () => undefined;
