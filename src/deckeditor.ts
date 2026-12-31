@@ -27,7 +27,7 @@ interface DeckLayout { pages: DeckPage[]; device?: { w: number; h: number } }
 const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
   { t: 'pip', label: '⠿ Pips' }, { t: 'lamp', label: '💡 Lampe' }, { t: 'graph', label: '📈 Graphe' },
-  { t: 'ship', label: '🚀 Vaisseau' }, { t: 'button', label: '🔘 Bouton' },
+  { t: 'ship', label: '🚀 Vaisseau (boucliers)' }, { t: 'button', label: '🔘 Bouton' },
 ];
 
 const DEFAULT_LAYOUT: DeckLayout = { pages: [
