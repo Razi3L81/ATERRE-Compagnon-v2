@@ -94,7 +94,8 @@ function injectStyles() {
   border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
 #deck .pal button:hover { border-color: #d1232a; }
 #deck .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 760px; }
-#deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; cursor: grab; }
+#deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; cursor: grab; user-select: none; }
+#deck .w:active { cursor: grabbing; }
 #deck .w.sel { border-color: #d1232a; }
 #deck .w .lbl { color: #7d8a9b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 #deck .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -104,6 +105,10 @@ function injectStyles() {
 #deck .w:hover .wtools, #deck .w.sel .wtools { display: flex; }
 #deck .w .wtools button { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 #deck .w.dragging { opacity: .4; }
+#deck .w.drop { outline: 2px solid #d1232a; outline-offset: 2px; }
+#deck .w.act { cursor: pointer; }
+#deck .act-badge { position: absolute; top: -10px; left: 10px; background: #181d27; border: 1px solid #232a36;
+  color: #35b9c6; border-radius: 8px; padding: 1px 6px; font-size: 11px; z-index: 3; }
 #deck .preview-hint { color: #7d8a9b; font-size: 12px; margin: 0 0 10px; }
 #deck canvas { width: 100%; display: block; }
 #deck .prop { margin-bottom: 10px; }
@@ -320,7 +325,7 @@ export function openDeckEditor(): void {
   /* zone centrale : preview */
   const grid = h('div', { class: 'grid' });
   const main = h('div', { class: 'main' },
-    h('p', { class: 'preview-hint' }, 'Aperçu en direct (télémétrie réelle). Glisse un widget sur un autre pour l’ordonner · taille 1-3 colonnes.'),
+    h('p', { class: 'preview-hint' }, 'Aperçu en direct (télémétrie réelle). Glisse un widget pour le déplacer (échange en direct) · clic = sélection · taille 1-3 colonnes.'),
     grid);
 
   /* colonne propriétés */
@@ -351,6 +356,15 @@ export function openDeckEditor(): void {
       const d = h('div', { class: 'w' + (i === selected ? ' sel' : '') });
       renderWidgetPreview(d, w, snap);
       d.dataset.idx = String(i);
+      // Widget interactif : badge ⚡ + déclenchement de l'action via le SDK (test depuis l'éditeur).
+      if (w.action && w.t !== 'button') {
+        d.classList.add('act');
+        d.append(h('span', { class: 'act-badge', title: 'Action au clic : ' + w.action }, '⚡'));
+        d.addEventListener('click', (e) => {
+          if ((e.target as HTMLElement).closest('button')) return; // les outils passent avant
+          if (w.action) void Tel.trigger(w.action).then((s) => bar.dataset.last = s).catch(() => undefined);
+        });
+      }
       const tools = h('div', { class: 'wtools' });
       tools.append(
         h('button', { type: 'button', title: 'Taille 1-3 colonnes', onclick: () => { w.size = ((w.size || 1) % 3) + 1; paintAll(); } }, '⇔'),
@@ -358,19 +372,39 @@ export function openDeckEditor(): void {
         h('button', { type: 'button', title: 'Supprimer', onclick: () => { page.widgets.splice(i, 1); selected = null; paintAll(); } }, '✕'),
       );
       d.append(tools);
-      d.addEventListener('click', () => { selected = i; paintPreview(); paintProps(); });
-      d.draggable = true;
-      d.addEventListener('dragstart', (e) => { e.dataTransfer?.setData('text/plain', String(i)); d.classList.add('dragging'); });
-      d.addEventListener('dragend', () => d.classList.remove('dragging'));
-      d.addEventListener('dragover', (e) => e.preventDefault());
-      d.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const from = Number(e.dataTransfer?.getData('text/plain'));
-        if (Number.isNaN(from) || from === i) return;
-        const ws = page.widgets;
-        const [moved] = ws.splice(from, 1);
-        ws.splice(i, 0, moved);
-        paintAll();
+      // Drag & drop au pointer : HTML5 DnD est intercepté/désactivé par Tauri dans
+      // la webview (dragDropEnabled), donc drag maison. Mouvement > 6 px = déplacement
+      // avec échange en direct sur le widget survolé, clic sans mouvement = sélection.
+      d.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+        const startX = e.clientX, startY = e.clientY;
+        let dragging = false;
+        const move = (ev: PointerEvent) => {
+          if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) { dragging = true; d.classList.add('dragging'); }
+          if (!dragging) return;
+          for (const sib of [...grid.children] as HTMLElement[]) {
+            if (sib === d) continue;
+            const r = sib.getBoundingClientRect();
+            if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 6 && ev.clientY <= r.bottom + 6) {
+              grid.insertBefore(d, ev.clientY < r.top + r.height / 2 ? sib : sib.nextSibling);
+            }
+          }
+        };
+        const up = () => {
+          d.classList.remove('dragging');
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          if (dragging) {
+            const order = [...grid.children].map((el) => Number((el as HTMLElement).dataset.idx));
+            layout.pages[curPage].widgets = order.map((i2) => page.widgets[i2]).filter(Boolean);
+            paintAll();
+          } else {
+            selected = i;
+            paintPreview(); paintProps();
+          }
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
       });
       grid.append(d);
     });
@@ -421,6 +455,20 @@ export function openDeckEditor(): void {
     for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: (w.size || 1) === s }, s === 1 ? 'Petit (1 colonne)' : s === 2 ? 'Moyen (2 colonnes)' : 'Large (3 colonnes)'));
     sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Taille'), sizeSel));
+    if (w.t !== 'button') {
+      // Action optionnelle au clic : tout widget (jauge, valeur, lampe…) peut aussi déclencher.
+      const asel = h('select');
+      asel.append(h('option', { value: '', selected: !w.action }, '— aucune (widget indicatif) —'));
+      const cats = new Map<string, { name: string }[]>();
+      for (const a of ACTIONS_CACHE) { if (!cats.has(a.category)) cats.set(a.category, []); cats.get(a.category)!.push(a); }
+      for (const [cat, list] of [...cats.entries()].sort()) {
+        const og = h('optgroup', { label: cat });
+        for (const a of list) og.append(h('option', { value: a.name, selected: a.name === w.action }, a.name));
+        asel.append(og);
+      }
+      asel.addEventListener('change', () => { w.action = asel.value || undefined; paintPreview(); saveHubLayout(layout); });
+      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action au clic (optionnel)'), asel));
+    }
   }
 
   paintAll();

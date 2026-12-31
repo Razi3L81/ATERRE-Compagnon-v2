@@ -110,6 +110,12 @@ body.editing .w .wtools { display: flex; }
 .ann { display: flex; flex-wrap: wrap; gap: 6px; }
 .lampdot { width: 18px; height: 18px; border-radius: 50%; background: var(--line); display: inline-block; }
 .lampdot.on { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+/* Widget interactif (action attribuée) : badge + flash au déclenchement */
+.w.act { cursor: pointer; }
+.act-badge { position: absolute; top: -10px; left: 10px; background: var(--panel2); border: 1px solid var(--line);
+  color: var(--cyan); border-radius: 8px; padding: 1px 6px; font-size: 11px; z-index: 4; }
+.w.flash-ok { border-color: var(--ok) !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
+.w.flash-err { border-color: var(--bad) !important; box-shadow: 0 0 10px rgba(224,52,58,.35); }
 /* modal */
 #modal { position: fixed; inset: 0; background: rgba(4,6,9,.7); display: none; align-items: center; justify-content: center; z-index: 50; }
 #modal .box { width: min(360px, 92vw); max-height: 80vh; overflow: auto; background: var(--panel);
@@ -400,6 +406,15 @@ function makeWidget(w) {
     default: { d.innerHTML = '<div class="lbl">?</div>'; }
   }
   d.dataset.wtype = w.t;
+  // Action optionnelle sur N'IMPORTE quel widget (jauge, valeur, lampe, graphe…) :
+  // un appui déclenche l'action du jeu via le SDK (badge ⚡ = widget interactif).
+  if (w.action && w.t !== 'button') {
+    d.classList.add('act');
+    const badge = document.createElement('span');
+    badge.className = 'act-badge'; badge.textContent = '⚡';
+    d.append(badge);
+    d.addEventListener('click', () => { if (EDIT || d._dragged) return; fireAction(w.action, d); });
+  }
   d._update = update;
   return d;
 }
@@ -439,6 +454,21 @@ function render(t) {
 }
 
 /* ---------- actions ---------- */
+/* Déclenche une action et fait clignoter le widget appelant (vert = ok, rouge = refus). */
+function fireAction(action, el) {
+  if (el._busy) return;
+  el._busy = true;
+  const flash = (ok) => {
+    el.classList.toggle('flash-ok', ok); el.classList.toggle('flash-err', !ok);
+    window.setTimeout(() => { el.classList.remove('flash-ok', 'flash-err'); el._busy = false; }, ok ? 900 : 1500);
+  };
+  fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ t: token, action }) })
+    .then(r => r.json())
+    .then(j => flash(!!j.ok))
+    .catch(() => flash(false));
+}
+
 function mkBtn(a) {
   const b = document.createElement('button');
   b.className = 'btn';
@@ -509,7 +539,11 @@ function dragStart(e, d, idx) {
   if (!EDIT || e.target.closest('button')) return;
   d.setPointerCapture(e.pointerId);
   d.classList.add('dragging');
+  d._dragged = false;
+  let last = { x: e.clientX, y: e.clientY };
   const move = (ev) => {
+    if (Math.abs(ev.clientX - last.x) + Math.abs(ev.clientY - last.y) > 6) d._dragged = true;
+    last = { x: ev.clientX, y: ev.clientY };
     const grid = d.parentElement;
     for (const sib of [...grid.children]) {
       if (sib === d) continue;
@@ -569,11 +603,29 @@ function paramWidget(idx) {
       }
       body.append(sel); w._sel = sel;
     }
+    if (w.t !== 'button') {
+      // Action optionnelle au clic, disponible pour tous les types de widgets.
+      const lab = document.createElement('div'); lab.style.cssText = 'color:var(--dim);font-size:12px;margin-top:8px';
+      lab.textContent = 'Action déclenchée au clic (optionnel) :';
+      const asel = document.createElement('select');
+      const none = document.createElement('option'); none.value = ''; none.textContent = '— aucune (widget purement indicatif) —';
+      if (!w.action) none.selected = true;
+      asel.append(none);
+      const cats = new Map();
+      for (const a of GAME_ACTIONS) { if (!cats.has(a.category)) cats.set(a.category, []); cats.get(a.category).push(a); }
+      for (const [cat, list] of cats) {
+        const og = document.createElement('optgroup'); og.label = cat;
+        for (const a of list) { const o = document.createElement('option'); o.value = a.name; o.textContent = a.name; if (a.name === w.action) o.selected = true; og.append(o); }
+        asel.append(og);
+      }
+      body.append(lab, asel); w._asel = asel;
+    }
     const lab = document.createElement('input'); lab.type = 'text'; lab.placeholder = 'Libellé personnalisé (optionnel)';
     lab.value = w.label || '';
     body.append(lab); w._lab = lab;
   }, () => {
     if (w._sel) { if (w.t === 'button') w.action = w._sel.value; else w.field = w._sel.value; }
+    if (w._asel) { w.action = w._asel.value || undefined; delete w._asel; }
     w.label = w._lab?.value || undefined;
     delete w._sel; delete w._lab;
     renderWidgets(); saveLayout();
