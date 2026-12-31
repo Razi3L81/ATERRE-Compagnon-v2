@@ -44,6 +44,7 @@ const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
   { t: 'pip', label: '⠿ Pips' }, { t: 'lamp', label: '💡 Lampe' }, { t: 'graph', label: '📈 Graphe' },
   { t: 'ship', label: '🚀 Vaisseau (boucliers)' }, { t: 'toggle', label: '⏻ Toggle (ON/OFF)' }, { t: 'button', label: '🔘 Bouton' },
+  { t: 'spacer', label: '␣ Tuile vide (calage)' },
 ];
 
 const DEFAULT_LAYOUT: DeckLayout = { pages: [
@@ -149,6 +150,9 @@ function injectStyles() {
 #deck .w.flash-ok { border-color: #33d17a !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
 #deck .w.flash-err { border-color: #e0343a !important; box-shadow: 0 0 10px rgba(224,52,58,.35); }
 #deck .act-badge { position: absolute; top: 5px; left: 8px; color: #35b9c6; font-size: 11px; z-index: 3; opacity: .9; }
+#deck .w.spacer { background: repeating-linear-gradient(135deg, #10141b 0 10px, #141926 10px 20px); }
+#deck .w.spacer .slbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #3a4454; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
 #deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #35b9c6;
   border-radius: 10px; opacity: .92; box-shadow: 0 10px 28px rgba(0,0,0,.55); padding: 6px 12px; color: #d9e0e8; font-size: 12px; font-weight: 600; }
 
@@ -287,6 +291,11 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
         val.textContent = st ? 'ON' : 'OFF';
         val.style.color = st ? '#33d17a' : '#e0343a';
       };
+      break;
+    }
+    case 'spacer': {
+      // Tuile vide : ne sert qu'à caler les autres dans la séquence.
+      d.classList.add('spacer');
       break;
     }
     case 'button': {
@@ -511,6 +520,7 @@ export function openDeckEditor(): void {
         pal.append(h('button', { type: 'button', onclick: () => {
           const w: Widget = p.t === 'button' ? { t: 'button', action: 'v_lights', label: 'Lumières' }
             : p.t === 'toggle' ? { t: 'toggle', action: 'v_power_set_shields_on', action2: 'v_power_set_shields_off', label: 'Boucliers' }
+            : p.t === 'spacer' ? { t: 'spacer' }
             : { t: p.t, field: defaultFieldFor(p.t) };
           if (p.t === 'ship' || p.t === 'graph') { w.size = 2; w.h = 2; }
           layout.pages[curPage].widgets.push(w);
@@ -666,6 +676,9 @@ export function openDeckEditor(): void {
         d.append(h('span', { class: 'act-badge', title }, '⚡'));
       }
       // test du déclenchement : sur mobile uniquement ; ici clic = réglages
+      if (editMode && w.t === 'spacer') {
+        d.append(h('span', { class: 'slbl' }, 'vide'));
+      }
       if (editMode) {
         const delx = h('button', { class: 'delx', type: 'button', title: 'Supprimer cette tuile' }, '✕');
         delx.addEventListener('click', (e) => {
@@ -700,7 +713,9 @@ export function openDeckEditor(): void {
     props.append(h('p', { class: 'preview-hint' }, 'Tuile « ' + (w.label || w.t) + ' »',
       editMode ? null : h('span', { style: 'opacity:.7' }, ' — passe en ✏️ Édition pour la déplacer/supprimer')));
 
-    if (w.t === 'button') {
+    if (w.t === 'spacer') {
+      props.append(h('p', { class: 'preview-hint' }, 'Tuile vide : elle ne fait que caler les tuiles suivantes (réglez sa largeur et sa hauteur ci-dessous).'));
+    } else if (w.t === 'button') {
       props.append(h('div', { class: 'prop' }, h('label', {}, 'Action du jeu (recherche)'),
         buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action)));
     } else if (w.t === 'toggle') {
@@ -710,7 +725,7 @@ export function openDeckEditor(): void {
         buildActionPicker((name) => { w.action2 = name; paintPreview(); saveHubLayout(layout); }, w.action2)));
       props.append(h('div', { class: 'prop' }, h('label', {}, 'Source de l’état ON/OFF (optionnel)'),
         buildFieldPicker((id) => { w.field = id; paintPreview(); saveHubLayout(layout); }, w.field)));
-    } else if (w.t !== 'ship') {
+    } else if (w.t !== 'ship' && w.t !== 'spacer') {
       props.append(h('div', { class: 'prop' }, h('label', {}, 'Champ de télémétrie (recherche)'),
         buildFieldPicker((id) => { w.field = id; paintPreview(); saveHubLayout(layout); }, w.field)));
       if (w.t !== 'gauge') { /* jauge : action au clic optionnelle aussi */
@@ -719,9 +734,9 @@ export function openDeckEditor(): void {
       }
     }
 
-    const lab = h('input', { type: 'text', placeholder: 'Libellé personnalisé (optionnel)', value: w.label || '' });
+    const lab = h('input', { type: 'text', placeholder: 'Libellé personnalisé (optionnel)', value: w.label || '', style: w.t === 'spacer' ? 'display:none' : '' });
     lab.addEventListener('change', () => { w.label = lab.value || undefined; paintPreview(); saveHubLayout(layout); });
-    props.append(h('div', { class: 'prop' }, h('label', {}, 'Libellé'), lab));
+    if (w.t !== 'spacer') props.append(h('div', { class: 'prop' }, h('label', {}, 'Libellé'), lab));
 
     const sizeSel = h('select');
     for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: wSize(w) === s },

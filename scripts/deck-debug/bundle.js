@@ -229,7 +229,8 @@
     { t: "graph", label: "\u{1F4C8} Graphe" },
     { t: "ship", label: "\u{1F680} Vaisseau (boucliers)" },
     { t: "toggle", label: "\u23FB Toggle (ON/OFF)" },
-    { t: "button", label: "\u{1F518} Bouton" }
+    { t: "button", label: "\u{1F518} Bouton" },
+    { t: "spacer", label: "\u2423 Tuile vide (calage)" }
   ];
   var DEFAULT_LAYOUT = { pages: [
     { name: "Vol", widgets: [
@@ -337,6 +338,9 @@
 #deck .w.flash-ok { border-color: #33d17a !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
 #deck .w.flash-err { border-color: #e0343a !important; box-shadow: 0 0 10px rgba(224,52,58,.35); }
 #deck .act-badge { position: absolute; top: 5px; left: 8px; color: #35b9c6; font-size: 11px; z-index: 3; opacity: .9; }
+#deck .w.spacer { background: repeating-linear-gradient(135deg, #10141b 0 10px, #141926 10px 20px); }
+#deck .w.spacer .slbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #3a4454; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
 #deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #35b9c6;
   border-radius: 10px; opacity: .92; box-shadow: 0 10px 28px rgba(0,0,0,.55); padding: 6px 12px; color: #d9e0e8; font-size: 12px; font-weight: 600; }
 
@@ -496,6 +500,10 @@ body.deck-noselect { user-select: none; }
           val.textContent = st ? "ON" : "OFF";
           val.style.color = st ? "#33d17a" : "#e0343a";
         };
+        break;
+      }
+      case "spacer": {
+        d.classList.add("spacer");
         break;
       }
       case "button": {
@@ -763,7 +771,7 @@ body.deck-noselect { user-select: none; }
         const pal = h("div", { class: "pal" });
         for (const p of WIDGET_TYPES) {
           pal.append(h("button", { type: "button", onclick: () => {
-            const w = p.t === "button" ? { t: "button", action: "v_lights", label: "Lumi\xE8res" } : p.t === "toggle" ? { t: "toggle", action: "v_power_set_shields_on", action2: "v_power_set_shields_off", label: "Boucliers" } : { t: p.t, field: defaultFieldFor(p.t) };
+            const w = p.t === "button" ? { t: "button", action: "v_lights", label: "Lumi\xE8res" } : p.t === "toggle" ? { t: "toggle", action: "v_power_set_shields_on", action2: "v_power_set_shields_off", label: "Boucliers" } : p.t === "spacer" ? { t: "spacer" } : { t: p.t, field: defaultFieldFor(p.t) };
             if (p.t === "ship" || p.t === "graph") {
               w.size = 2;
               w.h = 2;
@@ -938,6 +946,9 @@ body.deck-noselect { user-select: none; }
           const title = w.t === "toggle" ? "Toggle : " + (w.action || "?") + " / " + (w.action2 || "?") : "Action au clic : " + (w.action || "?");
           d.append(h("span", { class: "act-badge", title }, "\u26A1"));
         }
+        if (editMode && w.t === "spacer") {
+          d.append(h("span", { class: "slbl" }, "vide"));
+        }
         if (editMode) {
           const delx = h("button", { class: "delx", type: "button", title: "Supprimer cette tuile" }, "\u2715");
           delx.addEventListener("click", (e) => {
@@ -979,7 +990,9 @@ body.deck-noselect { user-select: none; }
         "Tuile \xAB " + (w.label || w.t) + " \xBB",
         editMode ? null : h("span", { style: "opacity:.7" }, " \u2014 passe en \u270F\uFE0F \xC9dition pour la d\xE9placer/supprimer")
       ));
-      if (w.t === "button") {
+      if (w.t === "spacer") {
+        props.append(h("p", { class: "preview-hint" }, "Tuile vide : elle ne fait que caler les tuiles suivantes (r\xE9glez sa largeur et sa hauteur ci-dessous)."));
+      } else if (w.t === "button") {
         props.append(h(
           "div",
           { class: "prop" },
@@ -1021,7 +1034,7 @@ body.deck-noselect { user-select: none; }
             saveHubLayout(layout);
           }, w.field)
         ));
-      } else if (w.t !== "ship") {
+      } else if (w.t !== "ship" && w.t !== "spacer") {
         props.append(h(
           "div",
           { class: "prop" },
@@ -1045,13 +1058,13 @@ body.deck-noselect { user-select: none; }
           ));
         }
       }
-      const lab = h("input", { type: "text", placeholder: "Libell\xE9 personnalis\xE9 (optionnel)", value: w.label || "" });
+      const lab = h("input", { type: "text", placeholder: "Libell\xE9 personnalis\xE9 (optionnel)", value: w.label || "", style: w.t === "spacer" ? "display:none" : "" });
       lab.addEventListener("change", () => {
         w.label = lab.value || void 0;
         paintPreview();
         saveHubLayout(layout);
       });
-      props.append(h("div", { class: "prop" }, h("label", {}, "Libell\xE9"), lab));
+      if (w.t !== "spacer") props.append(h("div", { class: "prop" }, h("label", {}, "Libell\xE9"), lab));
       const sizeSel = h("select");
       for (const s of [1, 2, 3]) sizeSel.append(h(
         "option",

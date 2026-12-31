@@ -51,6 +51,7 @@ header .mode { color: var(--dim); font-size: 12px; }
 #conn .err { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 8px; }
 .grid { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 96px; align-content: start; }
 .w.inserts { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.w.spacer { background: repeating-linear-gradient(135deg, #10141b 0 10px, #141926 10px 20px); }
 .w { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 .w .lbl { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -448,6 +449,10 @@ function makeWidget(w) {
       d._setToggle = (x) => { tst = x; };
       break;
     }
+    case 'spacer': {
+      d.classList.add('spacer');
+      break;
+    }
     case 'button': {
       d.style.padding = '0'; d.style.border = '0'; d.style.background = 'none';
       const b = mkBtn({ action: w.action, label: w.label || w.action });
@@ -563,6 +568,7 @@ const PALETTE = [
   { t: 'gauge', label: '⏱ Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
   { t: 'pip', label: '▮▮ Pips' }, { t: 'lamp', label: '● Lampe' }, { t: 'graph', label: '📈 Graphe' },
   { t: 'ship', label: '✈ Vaisseau' }, { t: 'button', label: '⬒ Bouton' },
+  { t: 'spacer', label: '␣ Vide' },
 ];
 function initPalette() {
   const row = $('pal-types'); row.innerHTML = '';
@@ -576,6 +582,7 @@ function addWidget(t) {
   const L = layout();
   const w = t === 'button' ? { t, action: 'v_lights', label: 'Lumières' }
     : t === 'toggle' ? { t, action: 'v_power_set_shields_on', action2: 'v_power_set_shields_off', label: 'Toggle' }
+    : t === 'spacer' ? { t, size: 1 }
     : { t, field: defaultFieldFor(t), size: 1 };
   if (t === 'ship' || t === 'graph') w.size = 2;
   L.pages[curPage].widgets.push(w);
@@ -651,7 +658,11 @@ $('modal-ok').addEventListener('click', () => { if (modalCb) modalCb(); $('modal
 function paramWidget(idx) {
   const w = layout().pages[curPage].widgets[idx];
   openModal('Paramétrer le widget', (body) => {
-    if (w.t === 'button') {
+    if (w.t === 'spacer') {
+      const hi = document.createElement('div'); hi.style.cssText = 'color:var(--dim);font-size:13px;padding:10px 0';
+      hi.textContent = 'Tuile vide : r\u00e9glez uniquement sa taille pour caler les tuiles suivantes.';
+      body.append(hi);
+    } else if (w.t === 'button') {
       const sel = document.createElement('select');
       const cats = new Map();
       for (const a of GAME_ACTIONS) { if (!cats.has(a.category)) cats.set(a.category, []); cats.get(a.category).push(a); }
@@ -661,7 +672,7 @@ function paramWidget(idx) {
         sel.append(og);
       }
       body.append(sel); w._sel = sel;
-    } else if (w.t !== 'ship') {
+    } else if (w.t !== 'ship' && w.t !== 'spacer') {
       const search = document.createElement('input');
       search.type = 'search'; search.placeholder = '🔍 Rechercher un champ…';
       search.style.cssText = 'width:100%;margin-bottom:6px';
@@ -705,7 +716,7 @@ function paramWidget(idx) {
       };
       w._aselOn = mkAsel('Action ON (activation) :', w.action);
       w._aselOff = mkAsel('Action OFF (désactivation) :', w.action2);
-    } else if (w.t !== 'button') {
+    } else if (w.t !== 'button' && w.t !== 'spacer') {
       // Action optionnelle au clic, disponible pour tous les types de widgets.
       const lab = document.createElement('div'); lab.style.cssText = 'color:var(--dim);font-size:12px;margin-top:8px';
       lab.textContent = 'Action déclenchée au clic (optionnel) :';
