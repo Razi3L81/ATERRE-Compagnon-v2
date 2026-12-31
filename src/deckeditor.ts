@@ -24,6 +24,10 @@ interface Widget { t: string; field?: string; action?: string; action2?: string;
 interface DeckPage { name: string; widgets: Widget[] }
 interface DeckLayout { pages: DeckPage[]; device?: { w: number; h: number } }
 
+/* Métriques partagées PC/mobile : 3 colonnes, ligne logique de 96px, écart 8px.
+   PC et mobile rendent EXACTEMENT la même grille aux mêmes coordonnées. */
+const GAP = 8, ROW_H = 96, NCOLS = 3;
+
 const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
   { t: 'pip', label: '⠿ Pips' }, { t: 'lamp', label: '💡 Lampe' }, { t: 'graph', label: '📈 Graphe' },
@@ -107,13 +111,6 @@ function reflowPage(p: DeckPage) {
     placed.push(w);
   }
 }
-/** Si un widget en chevauche un autre après une modification, il est déplacé vers une case libre. */
-function resolveOverlap(page: DeckPage, w: Widget) {
-  if (overlapsCell(w, w.x ?? 1, w.y ?? 1, page.widgets)) {
-    const cell = findFreeCell(page.widgets, wSize(w), wRows(w), w);
-    w.x = cell.x; w.y = cell.y;
-  }
-}
 
 /* ------------------------------- styles ------------------------------- */
 function injectStyles() {
@@ -138,9 +135,9 @@ function injectStyles() {
 #deck .pal button { display: block; width: 100%; margin-bottom: 6px; text-align: left; background: #181d27;
   border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
 #deck .pal button:hover { border-color: #d1232a; }
-#deck .grid { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: auto; gap: 10px; width: 100%; }
+#deck .grid { position: relative; display: block; width: 100%; min-height: 400px; }
 /* Placement libre : le widget garde SA position (colonne + ligne + hauteur via --x/--y/--sy). Pas de flux qui tasse. */
-#deck .w { grid-row: var(--y) / span var(--sy, 1); grid-column: var(--x) / span var(--s); }
+#deck .w { position: absolute; display: flex; flex-direction: column; }
 #deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; user-select: none; }
 #deck .w.sel { border-color: #d1232a; }
 #deck .w .lbl { color: #7d8a9b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
@@ -152,7 +149,7 @@ function injectStyles() {
 #deck .w .wtools button { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
 #deck .w .wtools .grip { cursor: grab; color: #35b9c6; font-weight: 700; }
 #deck .w.dragging { opacity: .35; }
-#deck .ph { border: 2px dashed #35b9c6; border-radius: 12px; min-height: 70px; background: rgba(53,185,198,.07); }
+#deck .ph { position: absolute; border: 2px dashed #35b9c6; border-radius: 12px; background: rgba(53,185,198,.07); }
 #deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #d1232a;
   border-radius: 12px; opacity: .9; box-shadow: 0 10px 28px rgba(0,0,0,.55); display: flex; align-items: center;
   justify-content: center; color: #7d8a9b; font-size: 13px; font-weight: 600; }
@@ -168,11 +165,12 @@ function injectStyles() {
 #deck .devbar .dim { color: #7d8a9b; font-size: 12px; }
 #deck .devwrap { width: fit-content; height: fit-content; }
 #deck .device { background: #06080b; border: 2px solid #232a36; border-radius: 18px; padding: 10px; transform-origin: top left; }
-#deck .device .dscreen { overflow: hidden; border: 1px solid #1a2029; border-radius: 10px; background: #0b0e13; padding: 8px; }
+#deck .device .dscreen { overflow: hidden; border: 0; border-radius: 10px; background: #0b0e13; padding: 8px; }
 #deck .device .dscreen .grid { width: 100%; grid-template-columns: repeat(3, 1fr); }
 #deck .device .dscreen::-webkit-scrollbar { width: 8px; }
 #deck .device .dscreen::-webkit-scrollbar-thumb { background: #232a36; border-radius: 4px; }
-#deck canvas { width: 100%; display: block; }
+#deck canvas { width: 100%; height: 100%; display: block; flex: 1; min-height: 0; }
+#deck .w svg { flex: 1; min-height: 0; width: 100%; }
 #deck .prop { margin-bottom: 10px; }
 #deck .prop label { display: block; color: #7d8a9b; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
 #deck .prop select, #deck .prop input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; }
@@ -315,7 +313,7 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
       (d as any)._setToggle = (v: boolean) => { st = v; };
       update = (snap) => {
         const f = w.field ? vals(snap)[w.field] : undefined;
-        if (f) st = f.on === true || f.num === 1 || f.text === 'ON';
+        if (f) st = stateOn(f);
         val.textContent = st ? 'ON' : 'OFF';
         val.style.color = st ? '#33d17a' : '#e0343a';
       };
@@ -329,6 +327,18 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
     }
   }
   return { el: d, update };
+}
+
+/** État ON/OFF d'un champ de télémétrie : bool natif, texte ON/true, ou nombre > 0. */
+function stateOn(f: any): boolean {
+  if (!f) return false;
+  if (f.on === true) return true;
+  if (f.on === false) return false;
+  const t = String(f.text || '').trim().toUpperCase();
+  if (t === 'ON' || t === 'TRUE' || t === 'OUI') return true;
+  if (t === 'OFF' || t === 'FALSE' || t === 'NON') return false;
+  if (typeof f.num === 'number') return f.num > 0;
+  return false;
 }
 
 function fieldLabel(id?: string): string {
@@ -352,7 +362,7 @@ function sampleGraphs(snap: TelSnapshot | null) {
 }
 function drawGraph(cv: HTMLCanvasElement, samples: number[]) {
   const ctx = cv.getContext('2d'); if (!ctx) return;
-  const W = cv.clientWidth || 300, H = 70;
+  const W = cv.clientWidth || 300, H = cv.clientHeight || 70;
   cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   ctx.clearRect(0, 0, W, H);
@@ -411,6 +421,47 @@ function buildActionPicker(onPick: (name: string) => void, current?: string): HT
   return wrap;
 }
 
+
+/* --------------------------- sélecteur de champs avec recherche --------------------------- */
+function buildFieldPicker(onPick: (id: string) => void, current?: string, withNone = false): HTMLElement {
+  const wrap = h('div', { class: 'apick' });
+  const cur = h('div', { class: 'acur' });
+  const paintCur = () => {
+    clear(cur);
+    if (current) cur.append('Relié à : ', h('b', {}, fieldLabel(current)), ' ', h('span', { style: 'opacity:.7' }, '(' + current + ')'));
+    else cur.append('Aucun champ — état interne / valeur « — »');
+  };
+  paintCur();
+  const input = h('input', { type: 'search', placeholder: '🔍 Rechercher un champ…' }) as HTMLInputElement;
+  const list = h('div', { class: 'alist' });
+  const renderList = () => {
+    clear(list);
+    const q = input.value.trim().toLowerCase();
+    const cats = new Map<string, TelFieldMeta[]>();
+    for (const f of FIELDS_CACHE) {
+      if (q && !f.id.toLowerCase().includes(q) && !(f.long_label || f.label || '').toLowerCase().includes(q) && !f.kind.toLowerCase().includes(q)) continue;
+      if (!cats.has(f.kind)) cats.set(f.kind, []);
+      cats.get(f.kind)!.push(f);
+    }
+    for (const [kind, items] of [...cats.entries()].sort()) {
+      list.append(h('div', { class: 'acat' }, kind));
+      for (const f of items) {
+        const b = h('button', { type: 'button', class: current === f.id ? 'on' : '', 'data-fid': f.id }, (f.long_label || f.label) + (f.unit ? ' (' + f.unit + ')' : ''));
+        b.addEventListener('click', () => { current = f.id; onPick(f.id); markSel(f.id); paintCur(); });
+        list.append(b);
+      }
+    }
+    if (!list.children.length) list.append(h('p', { class: 'preview-hint' }, 'Aucun champ trouvé.'));
+  };
+  const markSel = (id: string) => {
+    for (const b of [...list.querySelectorAll('button')] as HTMLElement[]) b.classList.toggle('on', b.dataset.fid === id);
+  };
+  input.addEventListener('input', renderList);
+  renderList();
+  wrap.append(cur, input, list);
+  return wrap;
+}
+
 /* ------------------------------- état + UI ------------------------------- */
 let layout: DeckLayout = norm(loadHubLayout());
 let curPage = 0;
@@ -435,7 +486,7 @@ export function openDeckEditor(): void {
   document.body.append(root);
   document.body.style.overflow = 'hidden';
 
-  let built: { el: HTMLElement; update: (snap: TelSnapshot | null) => void }[] = [];
+  let built: { el: HTMLElement; update: (snap: TelSnapshot | null) => void; w: Widget }[] = [];
   let dragJustNow = false; // évite qu'un relâchement de drag déclenche l'action du widget
 
   const close = () => {
@@ -496,7 +547,7 @@ export function openDeckEditor(): void {
       const pal = h('div', { class: 'pal' });
       for (const p of WIDGET_TYPES) {
         pal.append(h('button', { type: 'button', onclick: () => {
-          const w: Widget = p.t === 'button' ? { t: 'button', action: 'v_lights', label: 'Lumières' } : { t: p.t, field: defaultFieldFor(p.t), size: 1 };
+          const w: Widget = p.t === 'button' ? { t: 'button', action: 'v_lights', label: 'Lumières' } : p.t === 'toggle' ? { t: p.t, action: 'v_power_set_shields_on', action2: 'v_power_set_shields_off', label: 'Toggle' } : { t: p.t, field: defaultFieldFor(p.t), size: 1 };
           if (p.t === 'ship' || p.t === 'graph') w.size = 2;
           const cell = findFreeCell(layout.pages[curPage].widgets, wSize(w), wRows(w));
           w.x = cell.x; w.y = cell.y;
@@ -537,7 +588,7 @@ export function openDeckEditor(): void {
     deviceWrap.style.height = (hh + 24) * deviceScale + 'px';
     deviceWrap.style.marginLeft = Math.max(0, (availW - (w + 24) * deviceScale) / 2) + 'px';
   }
-  const ro = new ResizeObserver(() => fitDevice());
+  const ro = new ResizeObserver(() => { fitDevice(); for (const b of built) positionWidget(b.el, b.w); });
   ro.observe(document.body);
   cleanupFns.push(() => ro.disconnect());
   devSel.append(h('option', { value: '' }, '📱 Appareil…'));
@@ -574,6 +625,16 @@ export function openDeckEditor(): void {
     return 'hull';
   }
 
+  /* Positionne un widget en absolu : mêmes métriques que le mobile (ROW_H fixe). */
+  function positionWidget(d: HTMLElement, w: Widget) {
+    const gw = grid.clientWidth || 360;
+    const cellW = (gw - (NCOLS - 1) * GAP) / NCOLS;
+    const size = wSize(w), sy = wRows(w);
+    d.style.left = ((w.x ?? 1) - 1) * (cellW + GAP) + 'px';
+    d.style.top = ((w.y ?? 1) - 1) * (ROW_H + GAP) + 'px';
+    d.style.width = size * cellW + (size - 1) * GAP + 'px';
+    d.style.height = sy * ROW_H + (sy - 1) * GAP + 'px';
+  }
   function paintAll() { paintPages(); paintPreview(); paintProps(); saveHubLayout(layout); }
   function paintPages() {
     clear(pagesList);
@@ -582,28 +643,33 @@ export function openDeckEditor(): void {
     });
   }
 
-  /* ------------------ déplacement : poignée ⠿ → fantôme + emplacement ------------------ */
+  /* ------------------ déplacement : poignée ⠇ → fantôme + emplacement ------------------
+     Placement TOTALEMENT libre : aucun refus de case, tu poses où tu veux
+     (y compris en superposition si tu le décides — ajuste alors les tailles). */
   function startDrag(e: PointerEvent, d: HTMLElement, fromIdx: number) {
     e.preventDefault();
     const grip = e.currentTarget as HTMLElement;
     grip.setPointerCapture(e.pointerId);
     const rect = d.getBoundingClientRect();
+    const k = deviceScale || 1;
     const ghost = h('div', { class: 'ghost' }, '⠇ ' + (d.querySelector('.lbl')?.textContent || 'widget'));
     ghost.style.width = rect.width + 'px'; ghost.style.height = rect.height + 'px';
     root.append(ghost);
     document.body.classList.add('deck-noselect');
     d.classList.add('dragging');
+    d.style.zIndex = '10';
     const ph = h('div', { class: 'ph' });
+    grid.append(ph);
     const w0 = layout.pages[curPage].widgets[fromIdx];
     const setPh = (x: number, y: number) => {
-      const s = wSize(w0), sy = wRows(w0);
-      ph.style.setProperty('--x', String(x)); ph.style.setProperty('--y', String(y));
-      ph.style.setProperty('--s', String(s)); ph.style.setProperty('--sy', String(sy));
-      ph.style.gridRow = y + ' / span ' + sy; ph.style.gridColumn = x + ' / span ' + s;
+      const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+      ph.style.left = (x - 1) * (cellW + GAP) + 'px';
+      ph.style.top = (y - 1) * (ROW_H + GAP) + 'px';
+      ph.style.width = wSize(w0) * cellW + (wSize(w0) - 1) * GAP + 'px';
+      ph.style.height = rect.height / k + 'px';
       ph.dataset.x = String(x); ph.dataset.y = String(y);
     };
     setPh(w0.x ?? 1, w0.y ?? 1);
-    grid.append(ph);
 
     const moveGhost = (x: number, y: number) => {
       ghost.style.left = (x - rect.width / 2) + 'px';
@@ -613,45 +679,14 @@ export function openDeckEditor(): void {
 
     const move = (ev: PointerEvent) => {
       moveGhost(ev.clientX, ev.clientY);
-      // Case cible calée sur le COIN HAUT-GAUCHE du fantôme. Le cadre est mis à l'échelle :
-      // on repasse en coordonnées logiques (÷ échelle) avant de calculer colonne/ligne.
+      // Coordonnées logiques (÷ échelle du cadre) → colonne/ligne, magnétisme case.
       const gr = grid.getBoundingClientRect();
-      const k = deviceScale || 1;
       const lx = (ev.clientX - rect.width / 2 - gr.left) / k;
       const ly = (ev.clientY - 16 - gr.top) / k;
-      const CELL_W = (gr.width + 10) / 3;
-      const size = wSize(w0), sy = wRows(w0);
-      const col = Math.min(4 - size, Math.max(1, Math.floor(lx / CELL_W) + 1));
-      // Lignes à hauteur du contenu (comme le mobile) : bandes réelles mesurées sur les widgets.
-      const bands = new Map<number, { top: number; bot: number }>();
-      for (const sib of [...grid.children] as HTMLElement[]) {
-        if (sib === ph || sib === d) continue;
-        const y0 = Number(sib.dataset.y); if (!y0) continue;
-        const r = sib.getBoundingClientRect();
-        const b = bands.get(y0) || { top: Infinity, bot: -Infinity };
-        b.top = Math.min(b.top, (r.top - gr.top) / k);
-        b.bot = Math.max(b.bot, (r.bottom - gr.top) / k);
-        bands.set(y0, b);
-      }
-      const sorted = [...bands.entries()].sort((a, b) => a[0] - b[0]);
-      let row = sorted.length ? sorted[sorted.length - 1][0] + 1 : 1;
-      for (let bi = 0; bi < sorted.length; bi++) {
-        const [y0, b] = sorted[bi];
-        if (ly < b.top - 5) {
-          // au-dessus de cette bande : si un trou la précède, on remplit le côté le plus proche
-          if (bi > 0) {
-            const prev = sorted[bi - 1][1];
-            row = ly < (prev.bot + b.top) / 2 ? sorted[bi - 1][0] + 1 : y0;
-          } else row = 1;
-          break;
-        }
-        if (ly <= b.bot + 5) { row = y0; break; }
-      }
-      // Emplacement seulement si TOUTE la zone (sy lignes × size colonnes) est libre.
-      const others = layout.pages[curPage].widgets.filter((_, j) => j !== fromIdx);
-      const blocked = others.some((o) => (o.y ?? 1) < row + sy && (o.y ?? 1) + wRows(o) > row
-        && (o.x ?? 1) < col + size && (o.x ?? 1) + wSize(o) > col);
-      if (!blocked) setPh(col, row);
+      const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+      const col = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.floor(lx / (cellW + GAP)) + 1));
+      const row = Math.max(1, Math.floor(ly / (ROW_H + GAP)) + 1);
+      setPh(col, row);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -659,6 +694,7 @@ export function openDeckEditor(): void {
       ghost.remove();
       document.body.classList.remove('deck-noselect');
       d.classList.remove('dragging');
+      d.style.zIndex = '';
       ph.remove();
       const w = layout.pages[curPage].widgets[fromIdx];
       const gx = Number(ph.dataset.x), gy = Number(ph.dataset.y);
@@ -684,11 +720,8 @@ export function openDeckEditor(): void {
       const d = bw.el;
       if (i === selected) d.classList.add('sel');
       d.dataset.idx = String(i);
-      // Placement libre : position explicite (colonne/ligne/hauteur) via variables CSS.
-      d.style.setProperty('--x', String(w.x ?? 1));
-      d.style.setProperty('--y', String(w.y ?? 1));
-      d.style.setProperty('--s', String(wSize(w)));
-      d.style.setProperty('--sy', String(wRows(w)));
+      // Placement libre : position absolue calculée (mêmes métriques que le mobile).
+      positionWidget(d, w);
       // Widget interactif : badge ⚡ + déclenchement via le SDK (test depuis l'éditeur).
       const flash = (ok: boolean) => {
         d.classList.add(ok ? 'flash-ok' : 'flash-err');
@@ -717,7 +750,8 @@ export function openDeckEditor(): void {
       const grip = h('button', { class: 'grip', type: 'button', title: 'Glisser pour déplacer (maintiens le bouton)' }, '⠿');
       grip.addEventListener('pointerdown', (e) => startDrag(e, d, i));
       tools.append(grip,
-        h('button', { type: 'button', title: 'Taille 1-3 colonnes', onclick: () => { w.size = ((w.size || 1) % 3) + 1; paintAll(); } }, '⇔'),
+        h('button', { type: 'button', title: 'Largeur 1-3 colonnes', onclick: () => { w.size = ((w.size || 1) % 3) + 1; paintAll(); } }, '⇔'),
+        h('button', { type: 'button', title: 'Hauteur 1-4 lignes', onclick: () => { w.h = ((w.h || 1) % 4) + 1; paintAll(); } }, '↕'),
         h('button', { type: 'button', title: 'Propriétés', onclick: () => { selected = i; paintAll(); } }, '⚙'),
         h('button', { type: 'button', title: 'Supprimer', onclick: () => { page.widgets.splice(i, 1); selected = null; paintAll(); } }, '✕'),
       );
@@ -733,10 +767,10 @@ export function openDeckEditor(): void {
         selected = i; paintPreview(); paintProps();
       });
       grid.append(d);
-      built.push(bw);
+      built.push({ ...bw, w });
     });
     for (const b of built) b.update(snap);
-    if (!page.widgets.length) grid.append(h('p', { class: 'preview-hint', style: 'grid-column:1 / span 3;grid-row:1' }, 'Page vide : ajoute des widgets depuis la palette à gauche.'));
+    if (!page.widgets.length) grid.append(h('p', { class: 'preview-hint' }, 'Page vide : ajoute des widgets depuis la palette à gauche.'));
   }
 
   function paintProps() {
@@ -748,30 +782,21 @@ export function openDeckEditor(): void {
       const picker = buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action);
       props.append(h('div', { class: 'prop' }, h('label', {}, 'Action du jeu (recherche)'), picker));
     } else if (w.t !== 'ship') {
-      const sel = h('select');
-      const groups: [string, string[]][] = [
-        ['Jauges / barres / graphes (ratio ou nombre)', ['ratio', 'gauge', 'scalar', 'count']],
-        ['Valeurs / lampes (état, texte)', ['bool', 'enum', 'scalar', 'count']],
-      ];
-      const seen = new Set<string>();
-      for (const [title, kinds] of groups) {
-        const og = h('optgroup', { label: title });
-        for (const f of FIELDS_CACHE) {
-          if (!kinds.includes(f.kind) || seen.has(f.id + title)) continue;
-          seen.add(f.id + title);
-          og.append(h('option', { value: f.id, selected: f.id === w.field }, (f.long_label || f.label) + ' · ' + f.kind + (f.unit ? ' (' + f.unit + ')' : '')));
-        }
-        sel.append(og);
+      if (w.t === 'toggle') {
+        const none = h('button', { class: 'btn2', type: 'button', style: 'margin-bottom:6px' },
+          w.field ? 'Revenir à l’état interne (retirer ' + w.field + ')' : 'État interne (aucun champ)');
+        none.addEventListener('click', () => { w.field = undefined; paintPreview(); paintProps(); saveHubLayout(layout); });
+        props.append(h('div', { class: 'prop' }, h('label', {}, 'Source de l’état ON/OFF'), none));
       }
-      sel.addEventListener('change', () => { w.field = sel.value; paintPreview(); saveHubLayout(layout); });
-      props.append(h('div', { class: 'prop' }, h('label', {}, 'Champ de télémétrie'), sel));
+      const fpick = buildFieldPicker((id) => { w.field = id; paintPreview(); saveHubLayout(layout); }, w.field);
+      props.append(h('div', { class: 'prop' }, h('label', {}, 'Champ de télémétrie (recherche)'), fpick));
     }
     const lab = h('input', { type: 'text', placeholder: 'Libellé personnalisé (optionnel)', value: w.label || '' });
     lab.addEventListener('change', () => { w.label = lab.value || undefined; paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Libellé'), lab));
     const sizeSel = h('select');
     for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: (w.size || 1) === s }, s === 1 ? 'Petit (1 colonne)' : s === 2 ? 'Moyen (2 colonnes)' : 'Large (3 colonnes)'));
-    sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); resolveOverlap(layout.pages[curPage], w); paintPreview(); saveHubLayout(layout); });
+    sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Taille'), sizeSel));
     if (w.t === 'toggle') {
       // Toggle : action d'activation + action de désactivation.

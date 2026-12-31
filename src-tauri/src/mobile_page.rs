@@ -49,7 +49,7 @@ header .mode { color: var(--dim); font-size: 12px; }
 #conn button { margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 10px;
   background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; }
 #conn .err { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 8px; }
-.grid { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); }
+.grid { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); ; grid-auto-rows: 96px; }
 .w { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
 .w .lbl { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -308,7 +308,8 @@ function makeWidget(w) {
   d.className = 'w';
   // Placement libre : position explicite (colonne + ligne), rien ne tasse tout seul.
   d.style.gridColumn = (w.x || 1) + ' / span ' + (w.size || 1);
-  d.style.gridRow = String(w.y || 1);
+  const rows = w.h || ((w.t === 'gauge' || w.t === 'ship' || w.t === 'graph') ? 2 : 1);
+  d.style.gridRow = (w.y || 1) + ' / span ' + rows;
   const label = () => d.querySelector('.lbl');
   let update = () => {};
   switch (w.t) {
@@ -429,7 +430,16 @@ function makeWidget(w) {
       let tst = false;
       update = (v) => {
         const f = w.field ? v[w.field] : null;
-        if (f) tst = f.on === true || f.num === 1 || f.text === 'ON';
+        if (f) {
+          if (f.on === true) tst = true;
+          else if (f.on === false) tst = false;
+          else {
+            const t = String(f.text || '').trim().toUpperCase();
+            if (t === 'ON' || t === 'TRUE' || t === 'OUI') tst = true;
+            else if (t === 'OFF' || t === 'FALSE' || t === 'NON') tst = false;
+            else if (typeof f.num === 'number') tst = f.num > 0;
+          }
+        }
         tval.textContent = tst ? 'ON' : 'OFF';
         tval.style.color = tst ? 'var(--ok)' : 'var(--bad)';
       };
@@ -563,7 +573,9 @@ function initPalette() {
 }
 function addWidget(t) {
   const L = layout();
-  const w = t === 'button' ? { t, action: 'v_lights', label: 'Lumières' } : { t, field: defaultFieldFor(t), size: 1 };
+  const w = t === 'button' ? { t, action: 'v_lights', label: 'Lumières' }
+    : t === 'toggle' ? { t, action: 'v_power_set_shields_on', action2: 'v_power_set_shields_off', label: 'Toggle' }
+    : { t, field: defaultFieldFor(t), size: 1 };
   if (t === 'ship' || t === 'graph') w.size = 2;
   L.pages[curPage].widgets.push(w);
   renderWidgets(); saveLayout();
@@ -607,8 +619,9 @@ function dragStart(e, d, idx) {
     const col = Math.min(3, Math.max(1, Math.floor((ev.clientX - gr.left) / cw) + 1));
     const row = Math.max(1, Math.round((ev.clientY - gr.top - 48) / ch) + 1);
     const size = ws[idx].size || 1;
-    const blocked = ws.some((o, j) => j !== idx && o.y === row && (o.x || 1) < col + size && (o.x || 1) + (o.size || 1) > col);
-    if (!blocked) { dropX = col; dropY = row; d.style.gridColumn = col + ' / span ' + size; d.style.gridRow = String(row); }
+    dropX = col; dropY = row;
+    d.style.gridColumn = col + ' / span ' + size;
+    d.style.gridRow = String(row);
   };
   const up = () => {
     d.classList.remove('dragging');
@@ -651,14 +664,27 @@ function paramWidget(idx) {
       }
       body.append(sel); w._sel = sel;
     } else if (w.t !== 'ship') {
+      const search = document.createElement('input');
+      search.type = 'search'; search.placeholder = '🔍 Rechercher un champ…';
+      search.style.cssText = 'width:100%;margin-bottom:6px';
       const sel = document.createElement('select');
+      const opts = [];
       for (const f of FIELDS) {
         const o = document.createElement('option'); o.value = f.id;
         o.textContent = (f.long_label || f.label) + ' · ' + f.kind + (f.unit ? ' (' + f.unit + ')' : '');
         if (f.id === w.field) o.selected = true;
-        sel.append(o);
+        sel.append(o); opts.push([o, ((f.long_label || f.label) + ' ' + f.id + ' ' + f.kind).toLowerCase()]);
       }
-      body.append(sel); w._sel = sel;
+      search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        for (const [o, hay] of opts) o.hidden = !!q && !hay.includes(q);
+      });
+      if (w.t === 'toggle') {
+        const none = document.createElement('option'); none.value = ''; none.textContent = '— état interne (aucun champ) —';
+        if (!w.field) none.selected = true;
+        sel.prepend(none);
+      }
+      body.append(search, sel); w._sel = sel;
     }
     if (w.t === 'toggle') {
       // Toggle : action ON + action OFF.
