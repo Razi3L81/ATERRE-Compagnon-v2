@@ -20,14 +20,14 @@ import { lastTelemetry, Tel, type TelFieldMeta, type TelSnapshot } from './telem
 import { clear, h } from './util';
 import { loadHubLayout, saveHubLayout } from './hub';
 
-interface Widget { t: string; field?: string; action?: string; label?: string; size?: number; x?: number; y?: number; h?: number }
+interface Widget { t: string; field?: string; action?: string; action2?: string; label?: string; size?: number; x?: number; y?: number; h?: number }
 interface DeckPage { name: string; widgets: Widget[] }
 interface DeckLayout { pages: DeckPage[]; device?: { w: number; h: number } }
 
 const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
   { t: 'pip', label: '⠿ Pips' }, { t: 'lamp', label: '💡 Lampe' }, { t: 'graph', label: '📈 Graphe' },
-  { t: 'ship', label: '🚀 Vaisseau (boucliers)' }, { t: 'button', label: '🔘 Bouton' },
+  { t: 'ship', label: '🚀 Vaisseau (boucliers)' }, { t: 'toggle', label: '⏻ Toggle (ON/OFF)' }, { t: 'button', label: '🔘 Bouton' },
 ];
 
 const DEFAULT_LAYOUT: DeckLayout = { pages: [
@@ -138,7 +138,7 @@ function injectStyles() {
 #deck .pal button { display: block; width: 100%; margin-bottom: 6px; text-align: left; background: #181d27;
   border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
 #deck .pal button:hover { border-color: #d1232a; }
-#deck .grid { position: relative; display: grid; grid-template-columns: repeat(3, 220px); grid-auto-rows: 96px; gap: 10px; width: fit-content; }
+#deck .grid { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: auto; gap: 10px; width: 100%; }
 /* Placement libre : le widget garde SA position (colonne + ligne + hauteur via --x/--y/--sy). Pas de flux qui tasse. */
 #deck .w { grid-row: var(--y) / span var(--sy, 1); grid-column: var(--x) / span var(--s); }
 #deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; user-select: none; }
@@ -300,6 +300,24 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
           const frac = f?.frac;
           el.setAttribute('fill', frac == null ? '#232a36' : frac < .15 ? '#e0343a' : frac < .35 ? '#e3a72f' : '#33d17a');
         }
+      };
+      break;
+    }
+    case 'toggle': {
+      // Interrupteur : affiche ON/OFF (état réel si un champ bool est relié, sinon état
+      // interne basculé au clic) et déclenche action (ON) ou action2 (OFF) selon l'état.
+      d.classList.add('toggle');
+      d.append(mk('lbl', w.label || 'Toggle'), mk('val', '—'));
+      const val = d.querySelector('.val') as HTMLElement;
+      val.style.fontSize = '26px';
+      let st = false;
+      (d as any)._getToggle = () => st;
+      (d as any)._setToggle = (v: boolean) => { st = v; };
+      update = (snap) => {
+        const f = w.field ? vals(snap)[w.field] : undefined;
+        if (f) st = f.on === true || f.num === 1 || f.text === 'ON';
+        val.textContent = st ? 'ON' : 'OFF';
+        val.style.color = st ? '#33d17a' : '#e0343a';
       };
       break;
     }
@@ -601,10 +619,34 @@ export function openDeckEditor(): void {
       const k = deviceScale || 1;
       const lx = (ev.clientX - rect.width / 2 - gr.left) / k;
       const ly = (ev.clientY - 16 - gr.top) / k;
-      const CELL_W = (gr.width + 10) / 3, CELL_H = 96 + 10;
+      const CELL_W = (gr.width + 10) / 3;
       const size = wSize(w0), sy = wRows(w0);
       const col = Math.min(4 - size, Math.max(1, Math.floor(lx / CELL_W) + 1));
-      const row = Math.max(1, Math.floor(ly / CELL_H) + 1);
+      // Lignes à hauteur du contenu (comme le mobile) : bandes réelles mesurées sur les widgets.
+      const bands = new Map<number, { top: number; bot: number }>();
+      for (const sib of [...grid.children] as HTMLElement[]) {
+        if (sib === ph || sib === d) continue;
+        const y0 = Number(sib.dataset.y); if (!y0) continue;
+        const r = sib.getBoundingClientRect();
+        const b = bands.get(y0) || { top: Infinity, bot: -Infinity };
+        b.top = Math.min(b.top, (r.top - gr.top) / k);
+        b.bot = Math.max(b.bot, (r.bottom - gr.top) / k);
+        bands.set(y0, b);
+      }
+      const sorted = [...bands.entries()].sort((a, b) => a[0] - b[0]);
+      let row = sorted.length ? sorted[sorted.length - 1][0] + 1 : 1;
+      for (let bi = 0; bi < sorted.length; bi++) {
+        const [y0, b] = sorted[bi];
+        if (ly < b.top - 5) {
+          // au-dessus de cette bande : si un trou la précède, on remplit le côté le plus proche
+          if (bi > 0) {
+            const prev = sorted[bi - 1][1];
+            row = ly < (prev.bot + b.top) / 2 ? sorted[bi - 1][0] + 1 : y0;
+          } else row = 1;
+          break;
+        }
+        if (ly <= b.bot + 5) { row = y0; break; }
+      }
       // Emplacement seulement si TOUTE la zone (sy lignes × size colonnes) est libre.
       const others = layout.pages[curPage].widgets.filter((_, j) => j !== fromIdx);
       const blocked = others.some((o) => (o.y ?? 1) < row + sy && (o.y ?? 1) + wRows(o) > row
@@ -647,15 +689,28 @@ export function openDeckEditor(): void {
       d.style.setProperty('--y', String(w.y ?? 1));
       d.style.setProperty('--s', String(wSize(w)));
       d.style.setProperty('--sy', String(wRows(w)));
-      // Widget interactif : badge ⚡ + déclenchement de l'action via le SDK (test depuis l'éditeur).
-      if (w.action && w.t !== 'button') {
+      // Widget interactif : badge ⚡ + déclenchement via le SDK (test depuis l'éditeur).
+      const flash = (ok: boolean) => {
+        d.classList.add(ok ? 'flash-ok' : 'flash-err');
+        window.setTimeout(() => d.classList.remove('flash-ok', 'flash-err'), ok ? 900 : 1500);
+      };
+      if (w.t === 'toggle' && (w.action || w.action2)) {
+        d.classList.add('act');
+        d.append(h('span', { class: 'act-badge', title: 'Toggle : ' + (w.action || '?') + ' / ' + (w.action2 || '?') }, '⚡'));
+        d.addEventListener('click', () => {
+          if (dragJustNow) return;
+          const st = (d as any)._getToggle ? (d as any)._getToggle() as boolean : false;
+          const act = st ? (w.action2 || w.action) : (w.action || w.action2);
+          if (!act) return;
+          if (!w.field && (d as any)._setToggle) (d as any)._setToggle(!st);
+          void Tel.trigger(act).then(() => flash(true)).catch(() => flash(false));
+        });
+      } else if (w.action && w.t !== 'button' && w.t !== 'toggle') {
         d.classList.add('act');
         d.append(h('span', { class: 'act-badge', title: 'Action au clic : ' + w.action }, '⚡'));
         d.addEventListener('click', () => {
           if (dragJustNow) return;
-          if (w.action) void Tel.trigger(w.action)
-            .then(() => { d.classList.add('flash-ok'); window.setTimeout(() => d.classList.remove('flash-ok'), 900); })
-            .catch(() => { d.classList.add('flash-err'); window.setTimeout(() => d.classList.remove('flash-err'), 1500); });
+          void Tel.trigger(w.action!).then(() => flash(true)).catch(() => flash(false));
         });
       }
       const tools = h('div', { class: 'wtools' });
@@ -718,7 +773,19 @@ export function openDeckEditor(): void {
     for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: (w.size || 1) === s }, s === 1 ? 'Petit (1 colonne)' : s === 2 ? 'Moyen (2 colonnes)' : 'Large (3 colonnes)'));
     sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); resolveOverlap(layout.pages[curPage], w); paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Taille'), sizeSel));
-    if (w.t !== 'button') {
+    if (w.t === 'toggle') {
+      // Toggle : action d'activation + action de désactivation.
+      const noneOn = h('button', { class: 'btn2', type: 'button', style: 'margin-bottom:6px' },
+        w.action ? 'Retirer (' + w.action + ')' : 'Aucune action ON');
+      noneOn.addEventListener('click', () => { w.action = undefined; paintPreview(); paintProps(); saveHubLayout(layout); });
+      const pickOn = buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action);
+      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action ON (activation)'), noneOn, pickOn));
+      const noneOff = h('button', { class: 'btn2', type: 'button', style: 'margin-bottom:6px' },
+        w.action2 ? 'Retirer (' + w.action2 + ')' : 'Aucune action OFF');
+      noneOff.addEventListener('click', () => { w.action2 = undefined; paintPreview(); paintProps(); saveHubLayout(layout); });
+      const pickOff = buildActionPicker((name) => { w.action2 = name; paintPreview(); saveHubLayout(layout); }, w.action2);
+      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action OFF (désactivation)'), noneOff, pickOff));
+    } else if (w.t !== 'button') {
       // Action optionnelle au clic : tout widget (jauge, valeur, lampe…) peut aussi déclencher.
       const none = h('button', { class: 'btn2', type: 'button', style: 'margin-bottom:6px' },
         w.action ? 'Retirer l’action (' + w.action + ')' : 'Aucune action (widget indicatif)');

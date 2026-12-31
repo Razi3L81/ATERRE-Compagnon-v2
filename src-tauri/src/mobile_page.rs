@@ -420,6 +420,23 @@ function makeWidget(w) {
       };
       break;
     }
+    case 'toggle': {
+      // Interrupteur : ON/OFF (état réel si champ bool relié, sinon bascule interne),
+      // action ON ou OFF déclenchée selon l'état.
+      d.innerHTML = '<div class="lbl"></div><div class="val" style="font-size:26px"></div>';
+      const labelFn = d.querySelector('.lbl'), tval = d.querySelector('.val');
+      labelFn.textContent = w.label || 'Toggle';
+      let tst = false;
+      update = (v) => {
+        const f = w.field ? v[w.field] : null;
+        if (f) tst = f.on === true || f.num === 1 || f.text === 'ON';
+        tval.textContent = tst ? 'ON' : 'OFF';
+        tval.style.color = tst ? 'var(--ok)' : 'var(--bad)';
+      };
+      d._getToggle = () => tst;
+      d._setToggle = (x) => { tst = x; };
+      break;
+    }
     case 'button': {
       d.style.padding = '0'; d.style.border = '0'; d.style.background = 'none';
       const b = mkBtn({ action: w.action, label: w.label || w.action });
@@ -431,7 +448,20 @@ function makeWidget(w) {
   d.dataset.wtype = w.t;
   // Action optionnelle sur N'IMPORTE quel widget (jauge, valeur, lampe, graphe…) :
   // un appui déclenche l'action du jeu via le SDK (badge ⚡ = widget interactif).
-  if (w.action && w.t !== 'button') {
+  if (w.t === 'toggle' && (w.action || w.action2)) {
+    d.classList.add('act');
+    const badge = document.createElement('span');
+    badge.className = 'act-badge'; badge.textContent = '⚡';
+    d.append(badge);
+    d.addEventListener('click', () => {
+      if (EDIT || d._dragged) return;
+      const st = d._getToggle ? d._getToggle() : false;
+      const act = st ? (w.action2 || w.action) : (w.action || w.action2);
+      if (!act) return;
+      if (!w.field && d._setToggle) d._setToggle(!st);
+      fireAction(act, d);
+    });
+  } else if (w.action && w.t !== 'button' && w.t !== 'toggle') {
     d.classList.add('act');
     const badge = document.createElement('span');
     badge.className = 'act-badge'; badge.textContent = '⚡';
@@ -630,7 +660,28 @@ function paramWidget(idx) {
       }
       body.append(sel); w._sel = sel;
     }
-    if (w.t !== 'button') {
+    if (w.t === 'toggle') {
+      // Toggle : action ON + action OFF.
+      const mkAsel = (title, val) => {
+        const lab = document.createElement('div'); lab.style.cssText = 'color:var(--dim);font-size:12px;margin-top:8px';
+        lab.textContent = title;
+        const asel = document.createElement('select');
+        const none = document.createElement('option'); none.value = ''; none.textContent = '— aucune —';
+        if (!val) none.selected = true;
+        asel.append(none);
+        const cats = new Map();
+        for (const a of GAME_ACTIONS) { if (!cats.has(a.category)) cats.set(a.category, []); cats.get(a.category).push(a); }
+        for (const [cat, list] of cats) {
+          const og = document.createElement('optgroup'); og.label = cat;
+          for (const a of list) { const o = document.createElement('option'); o.value = a.name; o.textContent = a.name; if (a.name === val) o.selected = true; og.append(o); }
+          asel.append(og);
+        }
+        body.append(lab, asel);
+        return asel;
+      };
+      w._aselOn = mkAsel('Action ON (activation) :', w.action);
+      w._aselOff = mkAsel('Action OFF (désactivation) :', w.action2);
+    } else if (w.t !== 'button') {
       // Action optionnelle au clic, disponible pour tous les types de widgets.
       const lab = document.createElement('div'); lab.style.cssText = 'color:var(--dim);font-size:12px;margin-top:8px';
       lab.textContent = 'Action déclenchée au clic (optionnel) :';
@@ -652,6 +703,11 @@ function paramWidget(idx) {
     body.append(lab); w._lab = lab;
   }, () => {
     if (w._sel) { if (w.t === 'button') w.action = w._sel.value; else w.field = w._sel.value; }
+    if (w.t === 'toggle') {
+      w.action = w._aselOn ? (w._aselOn.value || undefined) : w.action;
+      w.action2 = w._aselOff ? (w._aselOff.value || undefined) : w.action2;
+      delete w._aselOn; delete w._aselOff;
+    }
     if (w._asel) { w.action = w._asel.value || undefined; delete w._asel; }
     w.label = w._lab?.value || undefined;
     delete w._sel; delete w._lab;
