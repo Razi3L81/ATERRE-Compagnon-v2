@@ -20,3 +20,5 @@ preview-dist/
 *.pfx
 *.msix*
 *.zip
+hub-preview.html
+src-tauri/examples/hub_integration_test.rs
