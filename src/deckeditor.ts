@@ -104,8 +104,8 @@ function injectStyles() {
 #deck .w .wtools { position: absolute; top: -12px; right: 6px; display: none; gap: 4px; z-index: 3; }
 #deck .w:hover .wtools, #deck .w.sel .wtools { display: flex; }
 #deck .w .wtools button { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
-#deck .w.dragging { opacity: .4; }
-#deck .w.drop { outline: 2px solid #d1232a; outline-offset: 2px; }
+#deck .w.dragging { opacity: .45; outline: 2px dashed #d1232a; }
+#deck .w.droptarget { outline: 2px solid #35b9c6; outline-offset: 2px; }
 #deck .w.act { cursor: pointer; }
 #deck .act-badge { position: absolute; top: -10px; left: 10px; background: #181d27; border: 1px solid #232a36;
   color: #35b9c6; border-radius: 8px; padding: 1px 6px; font-size: 11px; z-index: 3; }
@@ -269,7 +269,7 @@ export function openDeckEditor(): void {
     saveHubLayout(layout);
   };
   const unTel = (() => {
-    const h = (e: Event) => { const s = (e as CustomEvent<TelSnapshot>).detail; if (root.isConnected) { sampleGraphs(s); paintPreview(); } };
+    const h = (e: Event) => { const s = (e as CustomEvent<TelSnapshot>).detail; if (root.isConnected) { sampleGraphs(s); if (!grid.querySelector('.w.dragging')) paintPreview(); } };
     window.addEventListener('aterre-telemetry', h);
     return () => window.removeEventListener('aterre-telemetry', h);
   })();
@@ -379,24 +379,36 @@ export function openDeckEditor(): void {
         if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
         const startX = e.clientX, startY = e.clientY;
         let dragging = false;
+        let dropIdx = i; // position d'insertion calculée au fil du survol
         const move = (ev: PointerEvent) => {
-          if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) { dragging = true; d.classList.add('dragging'); }
-          if (!dragging) return;
-          for (const sib of [...grid.children] as HTMLElement[]) {
+          if (!dragging) {
+            if (Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 6) return;
+            dragging = true;
+            d.classList.add('dragging');
+          }
+          // Drag calme : le widget reste à sa place, on calcule seulement où il atterrirait.
+          const sibs = [...grid.children] as HTMLElement[];
+          let target: HTMLElement | null = null;
+          for (const sib of sibs) {
             if (sib === d) continue;
             const r = sib.getBoundingClientRect();
-            if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 6 && ev.clientY <= r.bottom + 6) {
-              grid.insertBefore(d, ev.clientY < r.top + r.height / 2 ? sib : sib.nextSibling);
-            }
+            if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 8 && ev.clientY <= r.bottom + 8) target = sib;
           }
+          dropIdx = target ? Number(target.dataset.idx) : i;
+          if (target && ev.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2) dropIdx += 1;
+          for (const sib of sibs) sib.classList.toggle('droptarget', sib === target);
         };
         const up = () => {
-          d.classList.remove('dragging');
           window.removeEventListener('pointermove', move);
           window.removeEventListener('pointerup', up);
+          for (const sib of grid.children) (sib as HTMLElement).classList.remove('droptarget');
           if (dragging) {
-            const order = [...grid.children].map((el) => Number((el as HTMLElement).dataset.idx));
-            layout.pages[curPage].widgets = order.map((i2) => page.widgets[i2]).filter(Boolean);
+            // Un seul changement d'ordre, au relâchement : zéro saut pendant le drag.
+            const ws = layout.pages[curPage].widgets;
+            const [moved] = ws.splice(i, 1);
+            const dest = dropIdx > i ? dropIdx - 1 : dropIdx;
+            ws.splice(dest, 0, moved);
+            selected = dest;
             paintAll();
           } else {
             selected = i;
