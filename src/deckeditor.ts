@@ -144,11 +144,16 @@ function injectStyles() {
 #deck .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
 #deck .w .hbar { height: 5px; border-radius: 3px; background: #232a36; margin-top: 7px; overflow: hidden; }
 #deck .w .hbar i { display: block; height: 100%; width: 0; background: #33d17a; border-radius: 3px; }
-#deck .wtools { position: absolute; top: -12px; right: 6px; display: none; gap: 4px; z-index: 3; }
-#deck .w:hover .wtools, #deck .w.sel .wtools { display: flex; }
-#deck .w .wtools button { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
-#deck .w .wtools .grip { cursor: grab; color: #35b9c6; font-weight: 700; }
-#deck .w.dragging { opacity: .35; }
+#deck .w.editing { border-style: dashed; border-color: rgba(53,185,198,.45); cursor: move; }
+#deck .w.sel { box-shadow: 0 0 0 1px #d1232a; }
+#deck .w.dragging { opacity: .85; box-shadow: 0 10px 30px rgba(0,0,0,.55); z-index: 10; }
+#deck .delx { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; display: none; z-index: 6;
+  background: rgba(224,52,58,.18); border: 1px solid rgba(224,52,58,.55); color: #ff9b9e; border-radius: 6px;
+  font-size: 11px; cursor: pointer; align-items: center; justify-content: center; }
+#deck .w.editing .delx { display: flex; }
+#deck .rsz { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; display: none; z-index: 6; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 45%, rgba(53,185,198,.85) 45% 52%, transparent 52% 62%, rgba(53,185,198,.85) 62% 69%, transparent 69%); }
+#deck .w.editing .rsz { display: block; }
 #deck .ph { position: absolute; border: 2px dashed #35b9c6; border-radius: 12px; background: rgba(53,185,198,.07); }
 #deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #d1232a;
   border-radius: 12px; opacity: .9; box-shadow: 0 10px 28px rgba(0,0,0,.55); display: flex; align-items: center;
@@ -466,6 +471,7 @@ function buildFieldPicker(onPick: (id: string) => void, current?: string, withNo
 let layout: DeckLayout = norm(loadHubLayout());
 let curPage = 0;
 let selected: number | null = null;
+let editMode = false; // mode édition à la Windows 8 : déplacer/redimensionner/supprimer
 let FIELDS_CACHE: TelFieldMeta[] = [];
 let ACTIONS_CACHE: { name: string; category: string; holdable: boolean }[] = [];
 let cleanupFns: (() => void)[] = [];
@@ -509,8 +515,16 @@ export function openDeckEditor(): void {
 
   /* barre */
   const savedMsg = h('span', { style: 'color:#33d17a;font-size:12px;display:none' }, '✓ poussé au hub');
+  const editBtn = h('button', { class: 'btn2', type: 'button', title: 'Mode édition : déplacer, redimensionner, supprimer les tuiles' }, '✏️ Édition');
+  editBtn.addEventListener('click', () => {
+    editMode = !editMode;
+    editBtn.classList.toggle('on', editMode);
+    editBtn.textContent = editMode ? '✓ Quitter l’édition' : '✏️ Édition';
+    paintPreview();
+  });
   const bar = h('div', { class: 'bar' },
     h('h2', {}, '✈ Éditeur du tableau de bord mobile'),
+    editBtn,
     savedMsg,
     h('span', { class: 'sp' }),
     h('button', { class: 'btn2', type: 'button', onclick: () => { layout = norm(loadHubLayout()); paintAll(); } }, '↺ Recharger'),
@@ -611,8 +625,7 @@ export function openDeckEditor(): void {
     h('span', { class: 'dim' }, '📱 Proportions de ton écran :'),
     devSel, devW, h('span', { class: 'dim' }, '×'), devH, h('span', { class: 'dim' }, 'px (logique)'));
   const main = h('div', { class: 'main' },
-    h('p', { class: 'preview-hint' }, 'Aperçu en direct aux proportions de ton appareil (mis à l\u2019échelle, sans scroll). Déplace un widget par sa poignée ',
-      h('b', { style: 'color:#35b9c6' }, '⠿'), ' (en haut du widget) · clic = sélection · taille via ⇔ ou à droite.'),
+    h('p', { class: 'preview-hint' }, 'Aperçu en direct aux proportions de ton appareil. Mode ✏️ Édition : glisse une tuile pour la déplacer (les autres ne bougent pas), coin ⇲ pour la redimensionner, ✕ pour supprimer. Hors édition, un clic sur une tuile ouvre ses réglages.'),
     devbar, deviceWrap);
 
   /* colonne propriétés */
@@ -643,67 +656,73 @@ export function openDeckEditor(): void {
     });
   }
 
-  /* ------------------ déplacement : poignée ⠇ → fantôme + emplacement ------------------
-     Placement TOTALEMENT libre : aucun refus de case, tu poses où tu veux
-     (y compris en superposition si tu le décides — ajuste alors les tailles). */
-  function startDrag(e: PointerEvent, d: HTMLElement, fromIdx: number) {
+  /* ------------- déplacement / redimensionnement à la Windows 8 -------------
+     En mode édition : glisse la tuile ENTIÈRE (elle se déplace en direct, magnétisée
+     sur la grille, les autres ne bougent pas) ; coin ⇲ = redimensionnement en direct.
+     Hors édition : un clic sur la tuile ouvre ses réglages. */
+  function startMove(e: PointerEvent, d: HTMLElement, idx: number) {
     e.preventDefault();
-    const grip = e.currentTarget as HTMLElement;
-    grip.setPointerCapture(e.pointerId);
-    const rect = d.getBoundingClientRect();
+    const startX = e.clientX, startY = e.clientY;
     const k = deviceScale || 1;
-    const ghost = h('div', { class: 'ghost' }, '⠇ ' + (d.querySelector('.lbl')?.textContent || 'widget'));
-    ghost.style.width = rect.width + 'px'; ghost.style.height = rect.height + 'px';
-    root.append(ghost);
-    document.body.classList.add('deck-noselect');
+    const baseLeft = parseFloat(d.style.left) || 0, baseTop = parseFloat(d.style.top) || 0;
+    const w0 = layout.pages[curPage].widgets[idx];
+    let moved = false;
+    let nx = w0.x ?? 1, ny = w0.y ?? 1;
     d.classList.add('dragging');
-    d.style.zIndex = '10';
-    const ph = h('div', { class: 'ph' });
-    grid.append(ph);
-    const w0 = layout.pages[curPage].widgets[fromIdx];
-    const setPh = (x: number, y: number) => {
-      const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
-      ph.style.left = (x - 1) * (cellW + GAP) + 'px';
-      ph.style.top = (y - 1) * (ROW_H + GAP) + 'px';
-      ph.style.width = wSize(w0) * cellW + (wSize(w0) - 1) * GAP + 'px';
-      ph.style.height = rect.height / k + 'px';
-      ph.dataset.x = String(x); ph.dataset.y = String(y);
-    };
-    setPh(w0.x ?? 1, w0.y ?? 1);
-
-    const moveGhost = (x: number, y: number) => {
-      ghost.style.left = (x - rect.width / 2) + 'px';
-      ghost.style.top = (y - 16) + 'px';
-    };
-    moveGhost(e.clientX, e.clientY);
-
     const move = (ev: PointerEvent) => {
-      moveGhost(ev.clientX, ev.clientY);
-      // Coordonnées logiques (÷ échelle du cadre) → colonne/ligne, magnétisme case.
-      const gr = grid.getBoundingClientRect();
-      const lx = (ev.clientX - rect.width / 2 - gr.left) / k;
-      const ly = (ev.clientY - 16 - gr.top) / k;
+      const dx = (ev.clientX - startX) / k, dy = (ev.clientY - startY) / k;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true;
       const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
-      const col = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.floor(lx / (cellW + GAP)) + 1));
-      const row = Math.max(1, Math.floor(ly / (ROW_H + GAP)) + 1);
-      setPh(col, row);
+      nx = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.round((baseLeft + dx) / (cellW + GAP)) + 1));
+      ny = Math.max(1, Math.round((baseTop + dy) / (ROW_H + GAP)) + 1);
+      positionWidget(d, { ...w0, x: nx, y: ny });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      ghost.remove();
-      document.body.classList.remove('deck-noselect');
       d.classList.remove('dragging');
-      d.style.zIndex = '';
-      ph.remove();
-      const w = layout.pages[curPage].widgets[fromIdx];
-      const gx = Number(ph.dataset.x), gy = Number(ph.dataset.y);
-      if (!Number.isNaN(gx) && !Number.isNaN(gy) && (gx !== w.x || gy !== w.y)) {
-        w.x = gx; w.y = gy;
+      if (moved) {
+        if (nx !== w0.x || ny !== w0.y) {
+          w0.x = nx; w0.y = ny;
+          dragJustNow = true;
+          window.setTimeout(() => { dragJustNow = false; }, 350);
+        }
+        paintAll();
+      } else {
+        positionWidget(d, w0); // clic sans mouvement : rien ne change
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  function startResize(e: PointerEvent, d: HTMLElement, w: Widget) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX, startY = e.clientY;
+    const k = deviceScale || 1;
+    const baseW = d.offsetWidth, baseH = d.offsetHeight;
+    let moved = false;
+    d.classList.add('dragging');
+    const move = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / k, dy = (ev.clientY - startY) / k;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 6) return;
+      moved = true;
+      const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+      w.size = Math.min(NCOLS, Math.max(1, Math.round((baseW + dx + GAP) / (cellW + GAP))));
+      w.h = Math.min(6, Math.max(1, Math.round((baseH + dy + GAP) / (ROW_H + GAP))));
+      positionWidget(d, w);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      d.classList.remove('dragging');
+      if (moved) {
         dragJustNow = true;
         window.setTimeout(() => { dragJustNow = false; }, 350);
       }
-      paintPreview();
+      paintAll();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -715,55 +734,54 @@ export function openDeckEditor(): void {
     const snap = lastTelemetry();
     const page = layout.pages[curPage];
     if (!page) return;
+    // Fond : cases subtiles visibles en mode édition (comme le start screen de Windows 8).
+    const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
+    grid.style.backgroundImage = editMode
+      ? 'repeating-linear-gradient(to right, rgba(53,185,198,.14) 0 1px, transparent 1px ' + (cellW + GAP) + 'px),'
+        + 'repeating-linear-gradient(to bottom, rgba(53,185,198,.14) 0 1px, transparent 1px ' + (ROW_H + GAP) + 'px)'
+      : 'none';
     page.widgets.forEach((w, i) => {
       const bw = buildWidget(w);
       const d = bw.el;
       if (i === selected) d.classList.add('sel');
+      if (editMode) d.classList.add('editing');
       d.dataset.idx = String(i);
       // Placement libre : position absolue calculée (mêmes métriques que le mobile).
       positionWidget(d, w);
-      // Widget interactif : badge ⚡ + déclenchement via le SDK (test depuis l'éditeur).
-      const flash = (ok: boolean) => {
-        d.classList.add(ok ? 'flash-ok' : 'flash-err');
-        window.setTimeout(() => d.classList.remove('flash-ok', 'flash-err'), ok ? 900 : 1500);
-      };
-      if (w.t === 'toggle' && (w.action || w.action2)) {
-        d.classList.add('act');
-        d.append(h('span', { class: 'act-badge', title: 'Toggle : ' + (w.action || '?') + ' / ' + (w.action2 || '?') }, '⚡'));
-        d.addEventListener('click', () => {
-          if (dragJustNow) return;
-          const st = (d as any)._getToggle ? (d as any)._getToggle() as boolean : false;
-          const act = st ? (w.action2 || w.action) : (w.action || w.action2);
-          if (!act) return;
-          if (!w.field && (d as any)._setToggle) (d as any)._setToggle(!st);
-          void Tel.trigger(act).then(() => flash(true)).catch(() => flash(false));
-        });
-      } else if (w.action && w.t !== 'button' && w.t !== 'toggle') {
-        d.classList.add('act');
-        d.append(h('span', { class: 'act-badge', title: 'Action au clic : ' + w.action }, '⚡'));
-        d.addEventListener('click', () => {
-          if (dragJustNow) return;
-          void Tel.trigger(w.action!).then(() => flash(true)).catch(() => flash(false));
-        });
+      // Widget interactif : badge ⚡. Le déclenchement se teste sur le mobile ;
+      // sur PC, un clic ouvre les réglages de la tuile (demande utilisateur).
+      if (w.action || w.action2) {
+        if (w.t !== 'button') {
+          d.classList.add('act');
+          const title = w.t === 'toggle'
+            ? 'Toggle : ' + (w.action || '?') + ' / ' + (w.action2 || '?')
+            : 'Action au clic : ' + (w.action || '?');
+          d.append(h('span', { class: 'act-badge', title }, '⚡'));
+        }
       }
-      const tools = h('div', { class: 'wtools' });
-      const grip = h('button', { class: 'grip', type: 'button', title: 'Glisser pour déplacer (maintiens le bouton)' }, '⠿');
-      grip.addEventListener('pointerdown', (e) => startDrag(e, d, i));
-      tools.append(grip,
-        h('button', { type: 'button', title: 'Largeur 1-3 colonnes', onclick: () => { w.size = ((w.size || 1) % 3) + 1; paintAll(); } }, '⇔'),
-        h('button', { type: 'button', title: 'Hauteur 1-4 lignes', onclick: () => { w.h = ((w.h || 1) % 4) + 1; paintAll(); } }, '↕'),
-        h('button', { type: 'button', title: 'Propriétés', onclick: () => { selected = i; paintAll(); } }, '⚙'),
-        h('button', { type: 'button', title: 'Supprimer', onclick: () => { page.widgets.splice(i, 1); selected = null; paintAll(); } }, '✕'),
-      );
-      d.append(tools);
-      // Clic simple = sélection. Pour un widget bouton, cliquer dessus le sélectionne
-      // (le déclenchement de son action se teste via le bouton lui-même en mode jeu,
-      // et ses attributs s'éditent via ⚙). Les outils passent toujours avant.
+      if (editMode) {
+        // Suppression : petite croix DANS la tuile (ne déborde plus).
+        const delx = h('button', { class: 'delx', type: 'button', title: 'Supprimer cette tuile' }, '✕');
+        delx.addEventListener('click', (e) => {
+          e.stopPropagation();
+          page.widgets.splice(i, 1); selected = null; paintAll();
+        });
+        d.append(delx);
+        // Redimensionnement : coin bas-droit, glisser (magnétisme sur la grille).
+        const rsz = h('div', { class: 'rsz', title: 'Glisser pour redimensionner' });
+        rsz.addEventListener('pointerdown', (e) => startResize(e, d, w));
+        d.append(rsz);
+      }
+      // Déplacement : TOUTE la tuile est la poignée (mode édition), comme Windows 8.
+      d.addEventListener('pointerdown', (e) => {
+        if (!editMode || e.button !== 0) return;
+        if ((e.target as HTMLElement).closest('.delx, .rsz')) return;
+        startMove(e, d, i);
+      });
+      // Clic simple = sélection + réglages (les deux modes).
       d.addEventListener('click', (e) => {
         if (dragJustNow) return;
-        const t = e.target as HTMLElement;
-        if (t.closest('.wtools')) return;
-        if (w.t !== 'button' && t.closest('button')) return;
+        if ((e.target as HTMLElement).closest('.delx, .rsz')) return;
         selected = i; paintPreview(); paintProps();
       });
       grid.append(d);
@@ -795,7 +813,7 @@ export function openDeckEditor(): void {
     lab.addEventListener('change', () => { w.label = lab.value || undefined; paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Libellé'), lab));
     const sizeSel = h('select');
-    for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: (w.size || 1) === s }, s === 1 ? 'Petit (1 colonne)' : s === 2 ? 'Moyen (2 colonnes)' : 'Large (3 colonnes)'));
+    for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: (w.size || 1) === s }, s === 1 ? '1 colonne' : s === 2 ? '2 colonnes' : '3 colonnes (pleine largeur)'));
     sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Taille'), sizeSel));
     if (w.t === 'toggle') {
