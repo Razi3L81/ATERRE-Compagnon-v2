@@ -125,6 +125,7 @@ function injectStyles() {
 #deck .bar .sp { flex: 1; }
 #deck .btn2 { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
 #deck .btn2:hover { border-color: #d1232a; }
+#deck .btn2.on { border-color: #d1232a; color: #35b9c6; background: rgba(209,35,42,.12); }
 #deck .body { flex: 1; display: flex; min-height: 0; }
 #deck .left { width: 240px; overflow: auto; background: #0e1218; border-right: 1px solid #232a36; padding: 10px; }
 #deck .main { flex: 1; overflow: auto; padding: 14px; }
