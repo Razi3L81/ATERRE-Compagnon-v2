@@ -20,7 +20,7 @@ import { lastTelemetry, Tel, type TelFieldMeta, type TelSnapshot } from './telem
 import { clear, h } from './util';
 import { loadHubLayout, saveHubLayout } from './hub';
 
-interface Widget { t: string; field?: string; action?: string; label?: string; size?: number; x?: number; y?: number }
+interface Widget { t: string; field?: string; action?: string; label?: string; size?: number; x?: number; y?: number; h?: number }
 interface DeckPage { name: string; widgets: Widget[] }
 interface DeckLayout { pages: DeckPage[] }
 
@@ -81,16 +81,18 @@ const norm = (l: unknown): DeckLayout => {
   return out;
 };
 
-/* Placement libre : chaque widget occupe (x = colonne 1-3, y = ligne). Helpers. */
+/* Placement libre : chaque widget occupe (x = colonne 1-3, y = ligne) + taille (colonnes, lignes). */
 const wSize = (w: Widget) => w.size || 1;
+const wRows = (w: Widget) => w.h || ((w.t === 'gauge' || w.t === 'ship' || w.t === 'graph') ? 2 : 1);
 function overlapsCell(w: Widget, x: number, y: number, others: Widget[]): boolean {
-  return others.some((o) => o !== w && o.y === y && (o.x ?? 1) < x + wSize(w) && (o.x ?? 1) + wSize(o) > x);
+  return others.some((o) => o !== w && (o.y ?? 1) < y + wRows(w) && (o.y ?? 1) + wRows(o) > y
+    && (o.x ?? 1) < x + wSize(w) && (o.x ?? 1) + wSize(o) > x);
 }
-function findFreeCell(widgets: Widget[], size: number, from: Widget | null = null): { x: number; y: number } {
+function findFreeCell(widgets: Widget[], size: number, rows: number, from: Widget | null = null): { x: number; y: number } {
   for (let y = 1; y < 200; y++) {
     for (let x = 1; x <= 4 - size; x++) {
-      const clash = widgets.some((o) => o !== from && o.y === y && (o.x ?? 1) < x + size && (o.x ?? 1) + wSize(o) > x);
-      if (!clash) return { x, y };
+      if (!widgets.some((o) => o !== from && (o.y ?? 1) < y + rows && (o.y ?? 1) + wRows(o) > y
+        && (o.x ?? 1) < x + size && (o.x ?? 1) + wSize(o) > x)) return { x, y };
     }
   }
   return { x: 1, y: 200 };
@@ -99,7 +101,7 @@ function findFreeCell(widgets: Widget[], size: number, from: Widget | null = nul
 function reflowPage(p: DeckPage) {
   const placed: Widget[] = [];
   for (const w of p.widgets) {
-    const cell = findFreeCell(placed, wSize(w));
+    const cell = findFreeCell(placed, wSize(w), wRows(w));
     w.x = cell.x; w.y = cell.y;
     placed.push(w);
   }
@@ -107,7 +109,7 @@ function reflowPage(p: DeckPage) {
 /** Si un widget en chevauche un autre après une modification, il est déplacé vers une case libre. */
 function resolveOverlap(page: DeckPage, w: Widget) {
   if (overlapsCell(w, w.x ?? 1, w.y ?? 1, page.widgets)) {
-    const cell = findFreeCell(page.widgets, wSize(w), w);
+    const cell = findFreeCell(page.widgets, wSize(w), wRows(w), w);
     w.x = cell.x; w.y = cell.y;
   }
 }
@@ -136,8 +138,8 @@ function injectStyles() {
   border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
 #deck .pal button:hover { border-color: #d1232a; }
 #deck .grid { position: relative; display: grid; grid-template-columns: repeat(3, 220px); grid-auto-rows: 96px; gap: 10px; width: fit-content; }
-/* Placement libre : le widget garde SA position (colonne + ligne via --x/--y). Pas de flux qui tasse. */
-#deck .w { grid-row: var(--y); grid-column: var(--x) / span var(--s); }
+/* Placement libre : le widget garde SA position (colonne + ligne + hauteur via --x/--y/--sy). Pas de flux qui tasse. */
+#deck .w { grid-row: var(--y) / span var(--sy, 1); grid-column: var(--x) / span var(--s); }
 #deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; user-select: none; }
 #deck .w.sel { border-color: #d1232a; }
 #deck .w .lbl { color: #7d8a9b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
@@ -164,6 +166,12 @@ function injectStyles() {
 #deck .prop label { display: block; color: #7d8a9b; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
 #deck .prop select, #deck .prop input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; }
 body.deck-noselect { user-select: none; }
+#deck .apick input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; margin-bottom: 6px; }
+#deck .alist { max-height: 340px; overflow: auto; border: 1px solid #232a36; border-radius: 8px; }
+#deck .alist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #1a2029; color: #d9e0e8; padding: 7px 10px; font-size: 12px; cursor: pointer; }
+#deck .alist button:hover { background: #181d27; }
+#deck .alist button.on { color: #35b9c6; background: #181d27; }
+#deck .acat { padding: 5px 10px 3px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #7d8a9b; background: #0e1218; position: sticky; top: 0; }
 `;
   document.head.append(st);
 }
@@ -284,7 +292,8 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
     }
     case 'button': {
       d.style.padding = '0'; d.style.border = '0'; d.style.background = 'none';
-      d.append(h('button', { class: 'btn2', style: 'width:100%;min-height:52px' }, w.label || w.action || '?'));
+      const b = h('button', { class: 'btn2', style: 'width:100%;height:100%;min-height:52px' }, w.label || w.action || '?');
+      d.append(b);
       break;
     }
   }
@@ -326,6 +335,42 @@ function drawGraph(cv: HTMLCanvasElement, samples: number[]) {
     i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
   });
   ctx.stroke(); ctx.lineWidth = 1;
+}
+
+
+/* --------------------------- sélecteur d'actions avec recherche ---------------------------
+   191 actions du jeu : un <select> simple est illisible. Un champ de recherche filtre
+   la liste en direct (nom + catégorie). */
+function buildActionPicker(onPick: (name: string) => void, current?: string): HTMLElement {
+  const wrap = h('div', { class: 'apick' });
+  const input = h('input', { type: 'search', placeholder: '🔍 Rechercher une action…' }) as HTMLInputElement;
+  const list = h('div', { class: 'alist' });
+  const renderList = () => {
+    clear(list);
+    const q = input.value.trim().toLowerCase();
+    const cats = new Map<string, { name: string }[]>();
+    for (const a of ACTIONS_CACHE) {
+      if (q && !a.name.toLowerCase().includes(q) && !a.category.toLowerCase().includes(q)) continue;
+      if (!cats.has(a.category)) cats.set(a.category, []);
+      cats.get(a.category)!.push(a);
+    }
+    for (const [cat, items] of [...cats.entries()].sort()) {
+      list.append(h('div', { class: 'acat' }, cat));
+      for (const a of items) {
+        const b = h('button', { type: 'button', class: current === a.name ? 'on' : '' }, a.name);
+        b.addEventListener('click', () => { onPick(a.name); markSel(a.name); });
+        list.append(b);
+      }
+    }
+    if (!list.children.length) list.append(h('p', { class: 'preview-hint' }, 'Aucune action trouvée.'));
+  };
+  const markSel = (name: string) => {
+    for (const b of [...list.querySelectorAll('button')]) b.classList.toggle('on', b.textContent === name);
+  };
+  input.addEventListener('input', renderList);
+  renderList();
+  wrap.append(input, list);
+  return wrap;
 }
 
 /* ------------------------------- état + UI ------------------------------- */
@@ -406,7 +451,7 @@ export function openDeckEditor(): void {
         pal.append(h('button', { type: 'button', onclick: () => {
           const w: Widget = p.t === 'button' ? { t: 'button', action: 'v_lights', label: 'Lumières' } : { t: p.t, field: defaultFieldFor(p.t), size: 1 };
           if (p.t === 'ship' || p.t === 'graph') w.size = 2;
-          const cell = findFreeCell(layout.pages[curPage].widgets, wSize(w));
+          const cell = findFreeCell(layout.pages[curPage].widgets, wSize(w), wRows(w));
           w.x = cell.x; w.y = cell.y;
           layout.pages[curPage].widgets.push(w);
           selected = layout.pages[curPage].widgets.length - 1;
@@ -454,13 +499,15 @@ export function openDeckEditor(): void {
     document.body.classList.add('deck-noselect');
     d.classList.add('dragging');
     const ph = h('div', { class: 'ph' });
-    const setPh = (x: number, y: number, s: number) => {
-      ph.style.setProperty('--x', String(x)); ph.style.setProperty('--y', String(y)); ph.style.setProperty('--s', String(s));
-      ph.style.gridRow = String(y); ph.style.gridColumn = x + ' / span ' + s;
+    const w0 = layout.pages[curPage].widgets[fromIdx];
+    const setPh = (x: number, y: number) => {
+      const s = wSize(w0), sy = wRows(w0);
+      ph.style.setProperty('--x', String(x)); ph.style.setProperty('--y', String(y));
+      ph.style.setProperty('--s', String(s)); ph.style.setProperty('--sy', String(sy));
+      ph.style.gridRow = y + ' / span ' + sy; ph.style.gridColumn = x + ' / span ' + s;
       ph.dataset.x = String(x); ph.dataset.y = String(y);
     };
-    const w0 = layout.pages[curPage].widgets[fromIdx];
-    setPh(w0.x ?? 1, w0.y ?? 1, wSize(w0));
+    setPh(w0.x ?? 1, w0.y ?? 1);
     grid.append(ph);
 
     const moveGhost = (x: number, y: number) => {
@@ -471,16 +518,17 @@ export function openDeckEditor(): void {
 
     const move = (ev: PointerEvent) => {
       moveGhost(ev.clientX, ev.clientY);
-      // Case cible = colonne/ligne de grille sous le curseur (magnétisme sur la case).
+      // Case cible calée sur le COIN HAUT-GAUCHE du fantôme (cohérent avec ce que tu vois).
       const gr = grid.getBoundingClientRect();
       const CELL_W = 220 + 10, CELL_H = 96 + 10;
-      const col = Math.min(3, Math.max(1, Math.floor((ev.clientX - gr.left) / CELL_W) + 1));
-      const row = Math.max(1, Math.round((ev.clientY - gr.top - 48) / CELL_H) + 1);
-      // N'affiche l'emplacement que si la zone est libre (le widget déplacé est exclu).
+      const size = wSize(w0), sy = wRows(w0);
+      const col = Math.min(4 - size, Math.max(1, Math.floor((ev.clientX - rect.width / 2 - gr.left) / CELL_W) + 1));
+      const row = Math.max(1, Math.floor((ev.clientY - 16 - gr.top) / CELL_H) + 1);
+      // Emplacement seulement si TOUTE la zone (sy lignes × size colonnes) est libre.
       const others = layout.pages[curPage].widgets.filter((_, j) => j !== fromIdx);
-      const size = wSize(layout.pages[curPage].widgets[fromIdx]);
-      const blocked = others.some((o) => o.y === row && (o.x ?? 1) < col + size && (o.x ?? 1) + wSize(o) > col);
-      if (!blocked) setPh(col, row, size);
+      const blocked = others.some((o) => (o.y ?? 1) < row + sy && (o.y ?? 1) + wRows(o) > row
+        && (o.x ?? 1) < col + size && (o.x ?? 1) + wSize(o) > col);
+      if (!blocked) setPh(col, row);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -513,10 +561,11 @@ export function openDeckEditor(): void {
       const d = bw.el;
       if (i === selected) d.classList.add('sel');
       d.dataset.idx = String(i);
-      // Placement libre : position explicite (colonne/ligne) via variables CSS.
+      // Placement libre : position explicite (colonne/ligne/hauteur) via variables CSS.
       d.style.setProperty('--x', String(w.x ?? 1));
       d.style.setProperty('--y', String(w.y ?? 1));
       d.style.setProperty('--s', String(wSize(w)));
+      d.style.setProperty('--sy', String(wRows(w)));
       // Widget interactif : badge ⚡ + déclenchement de l'action via le SDK (test depuis l'éditeur).
       if (w.action && w.t !== 'button') {
         d.classList.add('act');
@@ -537,9 +586,14 @@ export function openDeckEditor(): void {
         h('button', { type: 'button', title: 'Supprimer', onclick: () => { page.widgets.splice(i, 1); selected = null; paintAll(); } }, '✕'),
       );
       d.append(tools);
-      // Clic simple = sélection (les boutons d'outils passent avant).
+      // Clic simple = sélection. Pour un widget bouton, cliquer dessus le sélectionne
+      // (le déclenchement de son action se teste via le bouton lui-même en mode jeu,
+      // et ses attributs s'éditent via ⚙). Les outils passent toujours avant.
       d.addEventListener('click', (e) => {
-        if (dragJustNow || (e.target as HTMLElement).closest('button')) return;
+        if (dragJustNow) return;
+        const t = e.target as HTMLElement;
+        if (t.closest('.wtools')) return;
+        if (w.t !== 'button' && t.closest('button')) return;
         selected = i; paintPreview(); paintProps();
       });
       grid.append(d);
@@ -555,16 +609,8 @@ export function openDeckEditor(): void {
     if (!w) { props.append(h('p', { class: 'preview-hint' }, 'Sélectionne un widget pour éditer ses propriétés.')); return; }
     props.append(h('p', { class: 'preview-hint' }, 'Widget « ' + w.t + ' »'));
     if (w.t === 'button') {
-      const sel = h('select');
-      const cats = new Map<string, { name: string }[]>();
-      for (const a of ACTIONS_CACHE) { if (!cats.has(a.category)) cats.set(a.category, []); cats.get(a.category)!.push(a); }
-      for (const [cat, list] of [...cats.entries()].sort()) {
-        const og = h('optgroup', { label: cat });
-        for (const a of list) og.append(h('option', { value: a.name, selected: a.name === w.action }, a.name));
-        sel.append(og);
-      }
-      sel.addEventListener('change', () => { w.action = sel.value; paintPreview(); saveHubLayout(layout); });
-      props.append(h('div', { class: 'prop' }, h('label', {}, 'Action du jeu'), sel));
+      const picker = buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action);
+      props.append(h('div', { class: 'prop' }, h('label', {}, 'Action du jeu (recherche)'), picker));
     } else if (w.t !== 'ship') {
       const sel = h('select');
       const groups: [string, string[]][] = [
@@ -593,17 +639,11 @@ export function openDeckEditor(): void {
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Taille'), sizeSel));
     if (w.t !== 'button') {
       // Action optionnelle au clic : tout widget (jauge, valeur, lampe…) peut aussi déclencher.
-      const asel = h('select');
-      asel.append(h('option', { value: '', selected: !w.action }, '— aucune (widget indicatif) —'));
-      const cats = new Map<string, { name: string }[]>();
-      for (const a of ACTIONS_CACHE) { if (!cats.has(a.category)) cats.set(a.category, []); cats.get(a.category)!.push(a); }
-      for (const [cat, list] of [...cats.entries()].sort()) {
-        const og = h('optgroup', { label: cat });
-        for (const a of list) og.append(h('option', { value: a.name, selected: a.name === w.action }, a.name));
-        asel.append(og);
-      }
-      asel.addEventListener('change', () => { w.action = asel.value || undefined; paintPreview(); saveHubLayout(layout); });
-      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action au clic (optionnel)'), asel));
+      const none = h('button', { class: 'btn2', type: 'button', style: 'margin-bottom:6px' },
+        w.action ? 'Retirer l’action (' + w.action + ')' : 'Aucune action (widget indicatif)');
+      none.addEventListener('click', () => { w.action = undefined; paintPreview(); paintProps(); saveHubLayout(layout); });
+      const picker = buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action);
+      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action au clic (optionnel)'), none, picker));
     }
   }
 
