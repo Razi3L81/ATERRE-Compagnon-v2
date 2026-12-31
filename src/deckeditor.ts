@@ -517,6 +517,12 @@ export function openDeckEditor(): void {
   /* barre */
   const savedMsg = h('span', { style: 'color:#33d17a;font-size:12px;display:none' }, '✓ poussé au hub');
   const editBtn = h('button', { class: 'btn2', type: 'button', title: 'Mode édition : déplacer, redimensionner, supprimer les tuiles' }, '✏️ Édition');
+  const tidyBtn = h('button', { class: 'btn2', type: 'button', title: 'Ranger toutes les tuiles proprement (comble les trous)' }, '🧹 Ranger');
+  tidyBtn.addEventListener('click', () => {
+    if (!window.confirm('Ranger la page : toutes les tuiles seront réalignées sans trous. Continuer ?')) return;
+    reflowPage(layout.pages[curPage]);
+    paintAll();
+  });
   editBtn.addEventListener('click', () => {
     editMode = !editMode;
     editBtn.classList.toggle('on', editMode);
@@ -525,7 +531,7 @@ export function openDeckEditor(): void {
   });
   const bar = h('div', { class: 'bar' },
     h('h2', {}, '✈ Éditeur du tableau de bord mobile'),
-    editBtn,
+    editBtn, tidyBtn,
     savedMsg,
     h('span', { class: 'sp' }),
     h('button', { class: 'btn2', type: 'button', onclick: () => { layout = norm(loadHubLayout()); paintAll(); } }, '↺ Recharger'),
@@ -664,19 +670,25 @@ export function openDeckEditor(): void {
   function startMove(e: PointerEvent, d: HTMLElement, idx: number) {
     e.preventDefault();
     const startX = e.clientX, startY = e.clientY;
-    const k = deviceScale || 1;
-    const baseLeft = parseFloat(d.style.left) || 0, baseTop = parseFloat(d.style.top) || 0;
     const w0 = layout.pages[curPage].widgets[idx];
     let moved = false;
     let nx = w0.x ?? 1, ny = w0.y ?? 1;
     d.classList.add('dragging');
     const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / k, dy = (ev.clientY - startY) / k;
-      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) / (deviceScale || 1) < 6) return;
       moved = true;
+      // Auto-scroll quand on approche du bord haut/bas de l'écran du cadre.
+      const sr = screen.getBoundingClientRect();
+      if (ev.clientY > sr.bottom - 48) screen.scrollTop += 10;
+      else if (ev.clientY < sr.top + 48) screen.scrollTop -= 10;
+      // La tuile suit le POINTEUR : centre-X sous le curseur, coin haut ~20px au-dessus.
+      const gr = grid.getBoundingClientRect();
+      const k = deviceScale || 1;
       const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
-      nx = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.round((baseLeft + dx) / (cellW + GAP)) + 1));
-      ny = Math.max(1, Math.round((baseTop + dy) / (ROW_H + GAP)) + 1);
+      const lx = (ev.clientX - gr.left) / k;
+      const ly = (ev.clientY - gr.top) / k + screen.scrollTop;
+      nx = Math.min(NCOLS - wSize(w0) + 1, Math.max(1, Math.round((lx - cellW / 2) / (cellW + GAP)) + 1));
+      ny = Math.max(1, Math.floor((ly - 20) / (ROW_H + GAP)) + 1);
       positionWidget(d, { ...w0, x: nx, y: ny });
     };
     const up = () => {
@@ -736,6 +748,12 @@ export function openDeckEditor(): void {
     const page = layout.pages[curPage];
     if (!page) return;
     // Fond : cases subtiles visibles en mode édition (comme le start screen de Windows 8).
+    // En édition : l'écran du cadre DÉFILE (on peut poser sous la ligne de flottaison)
+    // et la grille fait la hauteur nécessaire pour toutes les tuiles.
+    screen.style.overflowY = editMode ? 'auto' : 'hidden';
+    let maxRow = 1;
+    for (const w of page.widgets) maxRow = Math.max(maxRow, (w.y ?? 1) + wRows(w) - 1);
+    grid.style.minHeight = Math.max(maxRow, 9) * (ROW_H + GAP) + 'px';
     const cellW = (grid.clientWidth - (NCOLS - 1) * GAP) / NCOLS;
     grid.style.backgroundImage = editMode
       ? 'repeating-linear-gradient(to right, rgba(53,185,198,.14) 0 1px, transparent 1px ' + (cellW + GAP) + 'px),'
