@@ -523,16 +523,7 @@ export function openDeckEditor(): void {
   const savedMsg = h('span', { style: 'color:#33d17a;font-size:12px;display:none' }, '✓ poussé au hub');
   const editBtn = h('button', { class: 'btn2', type: 'button', title: 'Mode édition : déplacer, redimensionner, supprimer les tuiles' }, '✏️ Édition');
   const tidyBtn = h('button', { class: 'btn2', type: 'button', title: 'Ranger toutes les tuiles proprement (comble les trous)' }, '🧹 Ranger');
-  let tidyArmed = 0;
   tidyBtn.addEventListener('click', () => {
-    if (Date.now() - tidyArmed > 3000) {
-      tidyArmed = Date.now();
-      tidyBtn.textContent = '🧹 Confirmer ?';
-      tidyBtn.classList.add('on');
-      window.setTimeout(() => { tidyArmed = 0; tidyBtn.textContent = '🧹 Ranger'; tidyBtn.classList.remove('on'); }, 3000);
-      return;
-    }
-    tidyArmed = 0; tidyBtn.textContent = '🧹 Ranger'; tidyBtn.classList.remove('on');
     reflowPage(layout.pages[curPage]);
     paintAll();
   });
@@ -543,7 +534,7 @@ export function openDeckEditor(): void {
     paintPreview();
   });
   const bar = h('div', { class: 'bar' },
-    h('h2', {}, '✈ Éditeur du tableau de bord mobile'),
+    h('h2', {}, '✈ Éditeur du tableau de bord mobile', h('span', { style: 'color:#35b9c6;font-size:11px' }, ' · v3 grid')),
     editBtn, tidyBtn,
     savedMsg,
     h('span', { class: 'sp' }),
