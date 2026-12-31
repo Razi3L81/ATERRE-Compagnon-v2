@@ -16,6 +16,7 @@ import { clear, extLinkSite, h, lsSet, nav, openExternal, openModal, toast } fro
 import { secondScreenEnabled, secondScreenLink, setSecondScreenEnabled } from './secondscreen';
 import QRCode from 'qrcode';
 import { hubEnabled, hubPushActions, hubSetEnabled, hubStatus, hubUrl, type HubStatus } from './hub';
+import { openDeckEditor } from './deckeditor';
 import { bindsFindDirs, bindsRead, mergeBinds } from './binds';
 
 export type SettingsTab = 'general' | 'hud' | 'site';
@@ -737,8 +738,9 @@ function hudTab(): HTMLElement {
     })();
   });
   hubWrap.append(
-    h('h4', {}, 'Tableau de bord mobile (expérimental)'),
-    h('p', { class: 'muted small' }, 'Transforme ton téléphone ou ta tablette en écran de cockpit déporté : boucliers, coque, carburant, vitesse en direct + boutons d’actions (train, lumières, portes…) qui utilisent tes binds Star Citizen. Même Wi-Fi, aucun compte, aucun données qui sortent du réseau local.'),
+    h('h4', {}, 'Tableau de bord mobile'),
+    h('p', { class: 'muted small' }, 'Transforme ton téléphone ou ta tablette en écran de cockpit déporté : boucliers, coque, carburant, vitesse en direct + boutons d’actions (train, lumières, portes…) déclenchées via le SDK du jeu. Même Wi-Fi, aucun compte, aucune donnée qui sort du réseau local.'),
+    h('button', { class: 'btn small', type: 'button', onclick: () => openDeckEditor() }, '🎨 Éditeur des pages (clé en main)'),
     hubBtn,
     hubRefresh,
     hubOut,

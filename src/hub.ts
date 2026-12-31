@@ -4,6 +4,7 @@
    en direct et peut envoyer les touches cockpit (mêmes binds que le widget HUD). */
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { mergeBinds, bindsRead, type MergedBind } from './binds';
 import { lsGet, lsSet } from './util';
 
@@ -32,6 +33,22 @@ const COCKPIT_BUTTONS: { action: string; label: string }[] = [
 ];
 
 export const hubEnabled = (): boolean => lsGet<boolean>('aterre_hub_enabled', false);
+
+/** Layout des pages du dashboard (source de vérité côté PC). */
+export const loadHubLayout = (): unknown => lsGet<unknown>('aterre_hub_layout', null);
+export const saveHubLayout = (layout: unknown) => {
+  lsSet('aterre_hub_layout', layout);
+  void invoke('hub_layout_push', { layout }).catch(() => undefined);
+};
+
+/** Au démarrage : pousse le layout stocké au hub, et reflète les éditions faites sur mobile. */
+export function hubSyncLayout(): void {
+  const saved = loadHubLayout();
+  if (saved) void invoke('hub_layout_push', { layout: saved }).catch(() => undefined);
+  void listen<unknown>('hub-layout', (e) => {
+    if (e.payload) lsSet('aterre_hub_layout', e.payload);
+  }).catch(() => undefined);
+}
 
 /** URL à ouvrir sur le mobile (première IP locale). */
 export function hubUrl(st: HubStatus): string | null {

@@ -21,7 +21,7 @@ import { renderScMiner } from './views/scminer';
 import { renderReputation } from './views/reputation';
 import { autoConnect, startTelemetryPolling } from './telemetry';
 import { startAlerts, ensureVoicePackFromSite } from './alerts';
-import { hubEnabled, hubPushActions } from './hub';
+import { hubEnabled, hubPushActions, hubSyncLayout } from './hub';
 import { startSecondScreen } from './secondscreen';
 import { renderFrame } from './views/frame';
 import { cachedModules, loadVisibleModules } from './modules';
@@ -191,8 +191,11 @@ async function startMain() {
   startTelemetryPolling(1000);
   startAlerts();
   ensureVoicePackFromSite();
-  // Hub mobile : catalogue cockpit disponible dès l'activation (les binds peuvent changer après).
-  if (hubEnabled()) void hubPushActions().catch(() => undefined);
+  // Hub mobile : catalogue cockpit + layout disponibles dès l'activation.
+  if (hubEnabled()) {
+    void hubPushActions().catch(() => undefined);
+  }
+  hubSyncLayout();
   startSecondScreen();
   void autoConnect();
 

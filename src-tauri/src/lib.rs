@@ -11,6 +11,7 @@ mod telemetry_core;
 mod stream_server;
 pub mod mobile_binds;
 mod mobile_server;
+pub mod mobile_page;
 
 use keyring::Entry;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -787,6 +788,7 @@ pub fn run() {
             keys::keys_send,
             mobile_server::hub_status,
             mobile_server::hub_set_enabled,
+            mobile_server::hub_layout_push,
             mobile_binds::hub_set_actions,
             screenshots::latest_screenshot,
             save_wp_token,

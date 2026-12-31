@@ -9,7 +9,7 @@
 //! code, aucune écriture disque, aucune donnée personnelle servie.
 
 use serde::Serialize;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,13 +22,19 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static CODE_AT: AtomicU64 = AtomicU64::new(0);
 /// Jetons d'appairage acceptés (mobiles déjà validés).
 static TOKENS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+/// Layout du dashboard poussé par le front du PC (miroir du localStorage) ; le mobile peut
+/// aussi le modifier (POST /layout) et la modification est renvoyée au front (event hub-layout).
+static LAYOUT: OnceLock<Mutex<Option<serde_json::Value>>> = OnceLock::new();
 /// Journal des dernières actions reçues du mobile (diagnostic Réglages) : « HH:MM:SS action → résultat ».
 static ACTION_LOG: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 /// Cache de la page HTML (générée une fois).
-static PAGE_CACHE: OnceLock<String> = OnceLock::new();
 
 fn tokens() -> &'static Mutex<Vec<String>> {
     TOKENS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn layout_store() -> &'static Mutex<Option<serde_json::Value>> {
+    LAYOUT.get_or_init(|| Mutex::new(None))
 }
 
 fn action_log() -> &'static Mutex<Vec<String>> {
@@ -71,392 +77,9 @@ pub struct HubStatus {
     pub recent_actions: Vec<String>,
 }
 
-/* ------------------------------- Page servie ------------------------------- */
+/* Page HTML : voir mobile_page.rs (module dédié : dashboard personnalisable). */
 
-const PAGE_HEAD: &str = r##"<!DOCTYPE html>
-<html lang="fr"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b0e13">
-<title>ATERRE Cockpit</title>
-<style>
-:root {
-  --bg: #0b0e13; --panel: #12161e; --panel2: #181d27; --line: #232a36;
-  --ink: #d9e0e8; --dim: #7d8a9b; --accent: #d1232a; --ok: #33d17a; --warn: #e3a72f; --bad: #e0343a;
-  --cyan: #35b9c6;
-}
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; }
-body {
-  margin: 0; background: var(--bg); color: var(--ink);
-  font: 500 15px/1.45 system-ui, 'Segoe UI', sans-serif;
-  overscroll-behavior: none; user-select: none; -webkit-user-select: none;
-}
-#app { max-width: 560px; margin: 0 auto; padding: 10px 12px calc(16px + env(safe-area-inset-bottom)); }
-header { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px 10px; }
-header h1 { font-size: 15px; margin: 0; letter-spacing: .12em; text-transform: uppercase; }
-header .ship { color: var(--cyan); font-weight: 700; font-size: 14px; }
-header .mode { color: var(--dim); font-size: 12px; }
-#stale { display: none; margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: #3a1215; color: #ffb4b6; font-size: 12px; }
-#conn { display: none; min-height: 70vh; align-items: center; justify-content: center; }
-#conn form { width: min(320px, 88vw); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; text-align: center; }
-#conn h2 { margin: 0 0 6px; font-size: 16px; }
-#conn p { margin: 0 0 14px; color: var(--dim); font-size: 13px; }
-#conn input {
-  width: 100%; padding: 12px; font-size: 24px; text-align: center; letter-spacing: .35em;
-  background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; outline: none;
-}
-#conn input:focus { border-color: var(--accent); }
-#conn button { margin-top: 12px; width: 100%; padding: 12px; border: 0; border-radius: 10px;
-  background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; }
-#conn .err { color: var(--bad); font-size: 12px; min-height: 16px; margin-top: 8px; }
-.grid { display: grid; gap: 8px; }
-.g2 { grid-template-columns: 1fr 1fr; } .g3 { grid-template-columns: repeat(3, 1fr); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
-.card .lbl { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
-.card .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.card .val small { font-size: 12px; color: var(--dim); font-weight: 500; }
-.bar { height: 5px; border-radius: 3px; background: var(--line); margin-top: 7px; overflow: hidden; }
-.bar i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 3px; transition: width .3s; }
-.bar i.warn { background: var(--warn); } .bar i.crit { background: var(--bad); }
-.btn {
-  display: flex; align-items: center; justify-content: center; min-height: 52px;
-  background: var(--panel2); border: 1px solid var(--line); border-radius: 12px;
-  color: var(--ink); font-weight: 600; font-size: 14px; padding: 8px; text-align: center; cursor: pointer;
-}
-.btn:active { background: #202735; border-color: var(--accent); }
-.btn small { display: block; color: var(--dim); font-weight: 500; font-size: 11px; margin-top: 2px; }
-.btn.busy { border-color: var(--ok); color: var(--ok); }
-.btn.err { border-color: var(--bad); color: var(--bad); }
-h3.sec { margin: 14px 2px 8px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
-#tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--panel);
-  border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-#tabs button { flex: 1; padding: 12px 4px; background: none; border: 0; color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
-#tabs button.on { color: var(--accent); }
-.page { display: none; } .page.on { display: block; }
-#off { text-align: center; color: var(--dim); padding: 40px 20px; }
-/* Pips de puissance (3 groupes × 10 pips) */
-.pips { display: flex; gap: 3px; margin-top: 6px; }
-.pips i { flex: 1; height: 14px; border-radius: 2px; background: var(--line); }
-.pips i.on { background: var(--cyan); }
-.pips i.rec { outline: 1px solid var(--warn); }
-/* Boucliers par face (4 cellules autour d'une vue de dessus) */
-#shld-faces { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
-#shld-faces .face { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
-#shld-faces .face .fl { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
-#shld-faces .face .fv { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-/* Quantum */
-.qrow { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 2px; border-bottom: 1px solid var(--line); }
-.qrow:last-child { border-bottom: 0; }
-.qrow .k { color: var(--dim); }
-.qrow .v { font-weight: 600; font-variant-numeric: tabular-nums; }
-/* Recherche d'actions */
-#act-search { width: 100%; padding: 10px 12px; margin: 8px 0; background: var(--panel); color: var(--ink);
-  border: 1px solid var(--line); border-radius: 10px; font-size: 14px; outline: none; }
-#act-search:focus { border-color: var(--accent); }
-.cat-title { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; margin: 12px 2px 6px; }
-.act-btn { min-height: 44px; }
-.act-btn small { font-size: 10px; }
-/* Missiles / arms */
-.wpn-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.wpn-grid .card .val { font-size: 17px; }
-/* Annonciateurs (lampes d'état) */
-.ann { display: flex; flex-wrap: wrap; gap: 6px; }
-.ann .lamp { padding: 5px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line);
-  font-size: 11px; color: var(--dim); font-weight: 600; }
-.ann .lamp.on { background: #3a1215; border-color: var(--bad); color: #ffb4b6; }
-</style></head>
-<body>
-<div id="app">
-  <div id="conn" style="display:flex">
-    <form id="pair">
-      <h2>Appairer cet écran</h2>
-      <p>Ouvre les Réglages du Compagnon ATERRE sur ton PC,<br>section « Tableau de bord mobile », et sais ici le code affiché.</p>
-      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" autofocus>
-      <button type="submit">Se connecter</button>
-      <div class="err" id="perr"></div>
-    </form>
-  </div>
-  <div id="dash" style="display:none">
-    <header><h1>ATERRE</h1><span class="ship" id="ship">—</span><span class="mode" id="mode"></span></header>
-    <div id="stale">⚠ Plus de données du jeu — Star Citizen est-il lancé ?</div>
-
-    <div class="page on" id="page-vol">
-      <h3 class="sec">Boucliers</h3>
-      <div id="shld-faces">
-        <div class="face"><div class="fl">Avant</div><div class="fv" id="sf-front">—</div></div>
-        <div class="face"><div class="fl">Arrière</div><div class="fv" id="sf-back">—</div></div>
-        <div class="face"><div class="fl">Gauche</div><div class="fv" id="sf-left">—</div></div>
-        <div class="face"><div class="fl">Droite</div><div class="fv" id="sf-right">—</div></div>
-      </div>
-      <h3 class="sec">Vaisseau</h3>
-      <div class="grid g3">
-        <div class="card"><div class="lbl">Coque</div><div class="val" id="v-hull">—</div><div class="bar"><i id="b-hull"></i></div></div>
-        <div class="card"><div class="lbl">Vitesse</div><div class="val" id="v-spd">—</div></div>
-        <div class="card"><div class="lbl">Altitude</div><div class="val" id="v-alt">—</div></div>
-      </div>
-      <h3 class="sec">Carburant</h3>
-      <div class="grid g2">
-        <div class="card"><div class="lbl">Hydrogène</div><div class="val" id="v-h2">—</div><div class="bar"><i id="b-h2"></i></div></div>
-        <div class="card"><div class="lbl">Quantum</div><div class="val" id="v-qt">—</div><div class="bar"><i id="b-qt"></i></div></div>
-      </div>
-      <h3 class="sec">Commandes rapides</h3>
-      <div class="grid g3" id="actions"></div>
-    </div>
-
-    <div class="page" id="page-pwr">
-      <h3 class="sec">Puissance (pips)</h3>
-      <div class="card">
-        <div class="lbl">Armes</div><div class="pips" id="pips-wpn"></div>
-        <div class="lbl" style="margin-top:10px">Boucliers</div><div class="pips" id="pips-shld"></div>
-        <div class="lbl" style="margin-top:10px">Moteurs</div><div class="pips" id="pips-eng"></div>
-      </div>
-      <h3 class="sec">Groupes (lamps)</h3>
-      <div class="ann" id="ann">Chargement…</div>
-      <h3 class="sec">Réacteurs & refroidisseurs</h3>
-      <div class="grid g2">
-        <div class="card"><div class="lbl">Temp. moteurs</div><div class="val" id="v-mainms">—</div></div>
-        <div class="card"><div class="lbl">Temp. refroid.</div><div class="val" id="v-coolms">—</div></div>
-      </div>
-    </div>
-
-    <div class="page" id="page-armes">
-      <h3 class="sec">Armes</h3>
-      <div class="wpn-grid">
-        <div class="card"><div class="lbl">Missiles</div><div class="val" id="v-misl">—</div></div>
-        <div class="card"><div class="lbl">Leurres</div><div class="val" id="v-decoys">—</div></div>
-        <div class="card"><div class="lbl">Armes prêtes</div><div class="val" id="v-wpnready">—</div></div>
-        <div class="card"><div class="lbl">Armes total</div><div class="val" id="v-wpntotal">—</div></div>
-      </div>
-      <h3 class="sec">Quantum</h3>
-      <div class="card">
-        <div class="qrow"><span class="k">État</span><span class="v" id="q-state">—</span></div>
-        <div class="qrow"><span class="k">Destination</span><span class="v" id="q-dest">—</span></div>
-        <div class="qrow"><span class="k">Distance</span><span class="v" id="q-dist">—</span></div>
-        <div class="qrow"><span class="k">ETA</span><span class="v" id="q-eta">—</span></div>
-        <div class="qrow"><span class="k">Spool</span><span class="v" id="q-spool">—</span></div>
-      </div>
-      <h3 class="sec">Navigation</h3>
-      <div class="grid g3">
-        <div class="card"><div class="lbl">Cap</div><div class="val" id="v-heading">—</div></div>
-        <div class="card"><div class="lbl">VSI</div><div class="val" id="v-vsi">—</div></div>
-        <div class="card"><div class="lbl">Force G</div><div class="val" id="v-g">—</div></div>
-      </div>
-    </div>
-
-    <div class="page" id="page-cmds">
-      <h3 class="sec">Toutes les actions du jeu</h3>
-      <input id="act-search" placeholder="Filtrer (ex. doors, lights, mining)…">
-      <div id="act-list">Chargement des actions…</div>
-    </div>
-
-    <div class="page" id="page-info">
-      <h3 class="sec">Session</h3>
-      <div class="grid g2">
-        <div class="card"><div class="lbl">Lieu</div><div class="val" id="v-loc" style="font-size:14px">—</div></div>
-        <div class="card"><div class="lbl">Mode</div><div class="val" id="v-md" style="font-size:14px">—</div></div>
-      </div>
-      <div class="grid g2" style="margin-top:8px">
-        <div class="card"><div class="lbl">Siège</div><div class="val" id="v-seat" style="font-size:14px">—</div></div>
-        <div class="card"><div class="lbl">Rôle</div><div class="val" id="v-role" style="font-size:14px">—</div></div>
-      </div>
-      <h3 class="sec">Joueur</h3>
-      <div class="grid g2">
-        <div class="card"><div class="lbl">Vie</div><div class="val" id="v-health">—</div></div>
-        <div class="card"><div class="lbl">Oxygène</div><div class="val" id="v-oxy">—</div></div>
-      </div>
-      <h3 class="sec">Lien</h3>
-      <p style="color:var(--dim);font-size:12px">Cet écran est appairé au Compagnon ATERRE de ton PC. Les actions sont déclenchées via le SDK du jeu — il peut les refuser (menu ouvert, cinématique…).</p>
-    </div>
-  </div>
-</div>
-<div id="tabs" style="display:none">
-  <button data-tab="vol" class="on">Vol</button>
-  <button data-tab="pwr">Puis.</button>
-  <button data-tab="armes">Armes</button>
-  <button data-tab="cmds">Cmds</button>
-  <button data-tab="info">Infos</button>
-</div>
-<script>
-const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem('aterre_hub_token') || '';
-let paired = false;
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-/* Appairage */
-$('pair').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  $('perr').textContent = '';
-  try {
-    const r = await fetch('/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: $('code').value.replace(/\D/g, '') }) });
-    const j = await r.json();
-    if (!j.ok) { $('perr').textContent = j.error || 'Code refusé'; return; }
-    token = j.token; localStorage.setItem('aterre_hub_token', token);
-    enter();
-  } catch { $('perr').textContent = 'PC injoignable'; }
-});
-
-function enter() {
-  paired = true;
-  $('conn').style.display = 'none'; $('dash').style.display = 'block'; $('tabs').style.display = 'flex';
-  startSse();
-  loadGameActions();
-}
-
-/* Onglets */
-for (const b of document.querySelectorAll('#tabs button')) {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on'));
-    document.querySelectorAll('.page').forEach(x => x.classList.remove('on'));
-    b.classList.add('on'); $('page-' + b.dataset.tab).classList.add('on');
-  });
-}
-
-/* Télémétrie SSE */
-let es = null, lastAt = 0;
-function setBar(bar, frac) {
-  if (frac == null) { bar.style.width = '0'; return; }
-  bar.style.width = Math.round(Math.min(1, Math.max(0, frac)) * 100) + '%';
-  bar.className = frac < .15 ? 'crit' : frac < .35 ? 'warn' : '';
-}
-function setVal(id, f, unit) {
-  const el = $('v-' + id), bar = $('b-' + id);
-  if (!el) return;
-  if (!f) { el.textContent = '—'; if (bar) setBar(bar, null); return; }
-  el.textContent = f.text != null && f.text !== '' ? f.text : (f.num != null ? Math.round(f.num) : '—');
-  if (unit && f.text != null && f.text !== '' && !el.textContent.includes(unit)) el.textContent += ' ' + unit;
-  if (bar) setBar(bar, f.frac);
-}
-function startSse() {
-  if (es) es.close();
-  es = new EventSource('/events?t=' + encodeURIComponent(token));
-  es.onmessage = (e) => { lastAt = Date.now(); render(JSON.parse(e.data)); };
-  es.onerror = () => { es.close(); es = null; setTimeout(startSse, 2000); };
-}
-function render(t) {
-  const v = t.values || {};
-  $('ship').textContent = v.veh_name?.text || '—';
-  $('mode').textContent = [v.location?.text, v.master_mode?.text].filter(Boolean).join(' · ');
-  $('v-loc').textContent = v.location?.text || '—';
-  $('v-md').textContent = v.master_mode?.text || '—';
-  // Vol
-  setVal('hull', v.hull); setVal('spd', v.speed); setVal('alt', v.alt);
-  setVal('h2', v.h2_fuel); setVal('qt', v.qt_fuel);
-  const face = (id, f) => { const el = $(id); if (!el) return; el.textContent = f?.text || '—';
-    el.style.color = f?.frac != null && f.frac < .15 ? 'var(--bad)' : f?.frac != null && f.frac < .35 ? 'var(--warn)' : ''; };
-  face('sf-front', v.shield_front); face('sf-back', v.shield_back); face('sf-left', v.shield_left); face('sf-right', v.shield_right);
-  // Puissance (pips : champ num 0..N pips allumés, max = total)
-  const pips = (id, f) => {
-    const box = $(id); if (!box) return;
-    const n = f?.num != null ? Math.round(f.num) : null;
-    const max = f?.max != null ? Math.round(f.max) : (n != null ? Math.max(n, 1) : null);
-    if (n == null || !max) { box.innerHTML = '<span style="color:var(--dim);font-size:12px">—</span>'; return; }
-    if (box.childElementCount !== max) { box.innerHTML = ''; for (let i = 0; i < max; i++) box.append(document.createElement('i')); }
-    [...box.children].forEach((el, i) => el.className = i < n ? 'on' : '');
-  };
-  pips('pips-wpn', v.pwr_weapons); pips('pips-shld', v.pwr_shields); pips('pips-eng', v.pwr_engines);
-  setVal('mainms', v.main_ms); setVal('coolms', v.pwr_coolers);
-  // Annonciateurs : lampes allumées uniquement (ann_*)
-  const annBox = $('ann');
-  if (annBox) {
-    const lamps = Object.entries(v).filter(([k, f]) => k.startsWith('ann_') && f?.on === true)
-      .map(([k, f]) => (f.name || k.slice(4)) + (f.text && f.text !== 'on' ? ' ' + f.text : ''));
-    annBox.innerHTML = lamps.length
-      ? lamps.map(l => '<span class="lamp on">' + l + '</span>').join('')
-      : '<span style="color:var(--dim);font-size:12px">Aucune alerte — tous les systèmes nominaux.</span>';
-  }
-  // Armes
-  setVal('misl', v.ann_misl); setVal('decoys', v.wpn_decoys);
-  setVal('wpnready', v.wpn_ready_count); setVal('wpntotal', v.wpn_total_count);
-  // Quantum
-  $('q-state').textContent = v.qt_state?.text || '—';
-  $('q-dest').textContent = v.qt_dest?.text || '—';
-  $('q-dist').textContent = v.qt_dist?.text || '—';
-  $('q-eta').textContent = v.qt_eta?.text || '—';
-  $('q-spool').textContent = v.qt_spool?.text || '—';
-  // Nav
-  setVal('heading', v.heading); setVal('vsi', v.vsi); setVal('g', v.g_current);
-  // Infos joueur
-  setVal('seat', v.seat_name); setVal('role', v.crew_role);
-  setVal('health', v.health); setVal('oxy', v.oxygen);
-  $('stale').style.display = 'none';
-}
-setInterval(() => {
-  if (!paired) return;
-  const stale = lastAt > 0 && Date.now() - lastAt > 4000;
-  $('stale').style.display = stale ? 'block' : 'none';
-}, 1000);
-
-/* Actions : boutons rapides (hardcodés, FR) + panneau complet dynamique (/actions) */
-const ACTIONS = __ACTIONS_JSON__;
-function mkBtn(a, cls) {
-  const b = document.createElement('button');
-  b.className = 'btn ' + (cls || '');
-  b.innerHTML = a.label + (a.hint ? '<small>' + a.hint + '</small>' : '');
-  b.addEventListener('click', async () => {
-    if (b.classList.contains('busy')) return;
-    b.classList.add('busy');
-    try {
-      const r = await fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ t: token, action: a.action }) });
-      const j = await r.json();
-      if (!j.ok) { b.classList.add('err'); b.title = j.error || 'refusé'; setTimeout(() => b.classList.remove('busy', 'err'), 1500); return; }
-      setTimeout(() => b.classList.remove('busy'), 900);
-    } catch { setTimeout(() => b.classList.remove('busy', 'err'), 1500); }
-  });
-  return b;
-}
-for (const a of ACTIONS) $('actions').append(mkBtn(a));
-
-/* Panneau complet : liste des actions du jeu par catégorie (recherche + boutons) */
-let GAME_ACTIONS = [];
-function paintActList(filter) {
-  const box = $('act-list'); box.innerHTML = '';
-  const f = (filter || '').toLowerCase();
-  const cats = new Map();
-  for (const a of GAME_ACTIONS) {
-    if (f && !a.name.toLowerCase().includes(f) && !a.category.toLowerCase().includes(f)) continue;
-    if (!cats.has(a.category)) cats.set(a.category, []);
-    cats.get(a.category).push(a);
-  }
-  if (!cats.size) { box.innerHTML = '<p style="color:var(--dim);font-size:13px">Aucune action trouvée.</p>'; return; }
-  for (const [cat, list] of cats) {
-    const t = document.createElement('div'); t.className = 'cat-title'; t.textContent = cat + ' (' + list.length + ')';
-    const g = document.createElement('div'); g.className = 'grid g3';
-    for (const a of list) g.append(mkBtn({ action: a.name, label: a.name.replace(/^v_/, '').replace(/_/g, ' ') }, 'act-btn'));
-    box.append(t, g);
-  }
-}
-let actSearchTimer;
-$('act-search').addEventListener('input', (e) => {
-  clearTimeout(actSearchTimer);
-  actSearchTimer = setTimeout(() => paintActList(e.target.value), 200);
-});
-function loadGameActions() {
-  fetch('/actions?t=' + encodeURIComponent(token))
-    .then(r => r.json())
-    .then(list => { if (Array.isArray(list)) { GAME_ACTIONS = list; paintActList($('act-search').value); } })
-    .catch(() => undefined);
-}
-</script></body></html>
-"##;
-
-const ACTIONS_JSON: &str = r#"[
-  {"action":"v_toggle_landing_system","label":"Train","hint":""},
-  {"action":"v_lights","label":"Lumières","hint":""},
-  {"action":"v_toggle_all_doors","label":"Portes","hint":""},
-  {"action":"v_toggle_all_doorlocks","label":"Verrouiller","hint":""},
-  {"action":"v_toggle_all_portlocks","label":"Ports armes/compo.","hint":""},
-  {"action":"v_flightready","label":"Prêt au vol","hint":""},
-  {"action":"v_light_amplification_toggle","label":"Ampli. lum.","hint":""},
-  {"action":"v_eject","label":"Éjecter","hint":""}
-]"#;
-
-fn render_page() -> String {
-    // Placeholder remplacé côté Rust (jamais dans le HTML brut : un <script> imbriqué casserait le JS).
-    PAGE_HEAD.replacen("__ACTIONS_JSON__", ACTIONS_JSON, 1)
-}
+const PAGE: &str = crate::mobile_page::PAGE;
 
 /* ------------------------------- HTTP ------------------------------- */
 
@@ -560,7 +183,7 @@ fn respond_to(app: Option<&tauri::AppHandle>, method: &str, path: &str, _query_t
             if !ENABLED.load(Ordering::Relaxed) {
                 return Some(("404 Not Found".into(), "text/plain".into(), b"off".to_vec()));
             }
-            Some(("200 OK".into(), "text/html; charset=utf-8".into(), render_page().into_bytes()))
+            Some(("200 OK".into(), "text/html; charset=utf-8".into(), PAGE.as_bytes().to_vec()))
         }
         "/pair" if method == "POST" => {
             #[derive(serde::Deserialize)]
@@ -615,6 +238,37 @@ fn respond_to(app: Option<&tauri::AppHandle>, method: &str, path: &str, _query_t
             Some((status.to_string(), "application/json".into(), serde_json::to_vec(&payload).unwrap_or_default()))
         }
         "/events" => None, // handoff SSE (géré par l'appelant, jeton vérifié là-bas)
+        "/layout" if method == "GET" => {
+            let stored = layout_store().lock().ok().and_then(|l| l.clone());
+            Some(json(serde_json::json!({ "layout": stored })))
+        }
+        "/layout" if method == "POST" => {
+            #[derive(serde::Deserialize)]
+            struct LayoutReq { t: String, layout: serde_json::Value }
+            let Some(req) = serde_json::from_slice::<LayoutReq>(body).ok() else {
+                return Some(("403 Forbidden".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "ok": false })).unwrap_or_default()));
+            };
+            if !token_valid(&req.t) {
+                return Some(("403 Forbidden".into(), "application/json".into(),
+                    serde_json::to_vec(&serde_json::json!({ "ok": false, "error": "écran non appairé" })).unwrap_or_default()));
+            }
+            if let Some(app) = app {
+                if let Ok(mut st) = layout_store().lock() {
+                    *st = Some(req.layout.clone());
+                    // Miroir vers le PC : le front persiste dans son localStorage.
+                    let _ = app.emit_to("main", "hub-layout", req.layout);
+                }
+            } else if let Ok(mut st) = layout_store().lock() {
+                *st = Some(req.layout.clone());
+            }
+            Some(json(serde_json::json!({ "ok": true })))
+        }
+        "/fields" => {
+            // Catalogue des champs du SDK (id, libellé, genre, unité) pour les sélecteurs de l'éditeur.
+            let list: Vec<crate::telemetry::FieldMetaOut> = crate::telemetry::telemetry_catalog();
+            Some(("200 OK".into(), "application/json".into(), serde_json::to_vec(&list).unwrap_or_default()))
+        }
         "/actions" => {
             // Liste complète des actions du jeu (SDK) : catégories + noms, pour le panneau
             // « Commandes » dynamique du mobile. Servie seulement aux écrans appairés.
@@ -622,7 +276,7 @@ fn respond_to(app: Option<&tauri::AppHandle>, method: &str, path: &str, _query_t
                 return Some(("503 Service Unavailable".into(), "application/json".into(),
                     serde_json::to_vec(&serde_json::json!({ "error": "hub non initialisé" })).unwrap_or_default()));
             };
-            use tauri::Manager;
+            use tauri::{Emitter, Manager};
             let list: Vec<serde_json::Value> = app
                 .state::<crate::telemetry::TelemetryState>()
                 .0
@@ -778,7 +432,6 @@ mod tests {
 /// Démarre le serveur (une fois, au lancement de l'app).
 pub fn start_mobile_server(_app: tauri::AppHandle) {
     // Warm cache de la page.
-    let _ = PAGE_CACHE.get_or_init(render_page);
     std::thread::spawn(move || {
         let listener = match TcpListener::bind(("0.0.0.0", PORT)) {
             Ok(l) => l,
@@ -805,4 +458,12 @@ pub fn hub_status() -> HubStatus {
 pub fn hub_set_enabled(enabled: bool) -> HubStatus {
     set_enabled(enabled);
     server_status()
+}
+
+/// Le front du PC pousse le layout des pages (source de vérité : son localStorage).
+#[tauri::command]
+pub fn hub_layout_push(layout: serde_json::Value) {
+    if let Ok(mut st) = layout_store().lock() {
+        *st = Some(layout);
+    }
 }
