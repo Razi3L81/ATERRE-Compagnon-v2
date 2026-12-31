@@ -259,7 +259,28 @@ function paintPages() {
   });
   $('pg-ren').textContent = '✎ ' + (L.pages[curPage]?.name || '');
 }
-function layout() { return LAYOUT || DEFAULT_LAYOUT; }
+function reflowPage(p) {
+  const placed = [];
+  for (const w of p.widgets) {
+    const size = w.size || 1;
+    let y = 1, x = 1, found = false;
+    for (y = 1; y < 200 && !found; y++) {
+      for (x = 1; x <= 4 - size; x++) {
+        const clash = placed.some((o) => o.y === y && (o.x || 1) < x + size && (o.x || 1) + (o.size || 1) > x);
+        if (!clash) { found = true; break; }
+      }
+      if (found) break;
+    }
+    w.x = x; w.y = y;
+    placed.push(w);
+  }
+}
+function layout() {
+  const L = LAYOUT || DEFAULT_LAYOUT;
+  // Migration placement libre : attribue x/y aux widgets qui en manquent (une fois par page).
+  for (const p of L.pages) if (p.widgets.some((w) => w.x == null || w.y == null)) reflowPage(p);
+  return L;
+}
 async function loadLayout() {
   try {
     const r = await fetch('/layout?t=' + encodeURIComponent(token));
@@ -285,7 +306,9 @@ function barColor(frac) { return frac == null ? '' : frac < .15 ? 'crit' : frac 
 function makeWidget(w) {
   const d = document.createElement('div');
   d.className = 'w';
-  d.style.gridColumn = 'span ' + (w.size || 1);
+  // Placement libre : position explicite (colonne + ligne), rien ne tasse tout seul.
+  d.style.gridColumn = (w.x || 1) + ' / span ' + (w.size || 1);
+  d.style.gridRow = String(w.y || 1);
   const label = () => d.querySelector('.lbl');
   let update = () => {};
   switch (w.t) {
@@ -541,28 +564,32 @@ function dragStart(e, d, idx) {
   d.classList.add('dragging');
   d._dragged = false;
   let last = { x: e.clientX, y: e.clientY };
+  let dropX = null, dropY = null;
   const move = (ev) => {
     if (Math.abs(ev.clientX - last.x) + Math.abs(ev.clientY - last.y) > 6) d._dragged = true;
     last = { x: ev.clientX, y: ev.clientY };
+    // Case cible = colonne/ligne sous le doigt, magnétisée, si libre.
     const grid = d.parentElement;
-    for (const sib of [...grid.children]) {
-      if (sib === d) continue;
-      const r = sib.getBoundingClientRect();
-      if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 8 && ev.clientY <= r.bottom + 8) {
-        grid.insertBefore(d, ev.clientY < r.top + r.height / 2 ? sib : sib.nextSibling);
-      }
-    }
+    const gr = grid.getBoundingClientRect();
+    const L = layout();
+    const ws = L.pages[curPage].widgets;
+    const cw = gr.width / 3, ch = 96 + 8;
+    const col = Math.min(3, Math.max(1, Math.floor((ev.clientX - gr.left) / cw) + 1));
+    const row = Math.max(1, Math.round((ev.clientY - gr.top - 48) / ch) + 1);
+    const size = ws[idx].size || 1;
+    const blocked = ws.some((o, j) => j !== idx && o.y === row && (o.x || 1) < col + size && (o.x || 1) + (o.size || 1) > col);
+    if (!blocked) { dropX = col; dropY = row; d.style.gridColumn = col + ' / span ' + size; d.style.gridRow = String(row); }
   };
   const up = () => {
     d.classList.remove('dragging');
     d.removeEventListener('pointermove', move); d.removeEventListener('pointerup', up);
-    // réordonner le layout selon le DOM final
-    const grid = d.parentElement;
-    const order = [...grid.children].map((el) => Number(el.dataset.idx));
     const ws = layout().pages[curPage].widgets;
-    const sorted = order.map((i) => ws[i]);
-    if (JSON.stringify(sorted) !== JSON.stringify(ws)) { layout().pages[curPage].widgets = sorted; renderWidgets(); saveLayout(); }
-    else renderWidgets(); // rafraîchit les idx
+    if (dropX != null && dropY != null && (dropX !== ws[idx].x || dropY !== ws[idx].y)) {
+      ws[idx].x = dropX; ws[idx].y = dropY;
+      renderWidgets(); saveLayout();
+    } else {
+      renderWidgets(); // rafraîchit les positions
+    }
   };
   d.addEventListener('pointermove', move);
   d.addEventListener('pointerup', up);

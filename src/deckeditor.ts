@@ -20,7 +20,7 @@ import { lastTelemetry, Tel, type TelFieldMeta, type TelSnapshot } from './telem
 import { clear, h } from './util';
 import { loadHubLayout, saveHubLayout } from './hub';
 
-interface Widget { t: string; field?: string; action?: string; label?: string; size?: number }
+interface Widget { t: string; field?: string; action?: string; label?: string; size?: number; x?: number; y?: number }
 interface DeckPage { name: string; widgets: Widget[] }
 interface DeckLayout { pages: DeckPage[] }
 
@@ -72,9 +72,45 @@ const DEFAULT_LAYOUT: DeckLayout = { pages: [
 
 const norm = (l: unknown): DeckLayout => {
   const j = l as DeckLayout | null;
-  if (j?.pages?.length) return { pages: j.pages.map((p) => ({ name: p.name || 'Page', widgets: p.widgets || [] })) };
-  return JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  const out: DeckLayout = j?.pages?.length
+    ? { pages: j.pages.map((p) => ({ name: p.name || 'Page', widgets: p.widgets || [] })) }
+    : JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  // Migration placement libre : si un widget n'a pas de position (x, y), on range la page
+  // une bonne fois (sans tassement ultérieur — les positions deviennent la vérité).
+  for (const p of out.pages) if (p.widgets.some((w) => w.x == null || w.y == null)) reflowPage(p);
+  return out;
 };
+
+/* Placement libre : chaque widget occupe (x = colonne 1-3, y = ligne). Helpers. */
+const wSize = (w: Widget) => w.size || 1;
+function overlapsCell(w: Widget, x: number, y: number, others: Widget[]): boolean {
+  return others.some((o) => o !== w && o.y === y && (o.x ?? 1) < x + wSize(w) && (o.x ?? 1) + wSize(o) > x);
+}
+function findFreeCell(widgets: Widget[], size: number, from: Widget | null = null): { x: number; y: number } {
+  for (let y = 1; y < 200; y++) {
+    for (let x = 1; x <= 4 - size; x++) {
+      const clash = widgets.some((o) => o !== from && o.y === y && (o.x ?? 1) < x + size && (o.x ?? 1) + wSize(o) > x);
+      if (!clash) return { x, y };
+    }
+  }
+  return { x: 1, y: 200 };
+}
+/** Range les widgets d'une page dans l'ordre du tableau, sans chevauchement (migration). */
+function reflowPage(p: DeckPage) {
+  const placed: Widget[] = [];
+  for (const w of p.widgets) {
+    const cell = findFreeCell(placed, wSize(w));
+    w.x = cell.x; w.y = cell.y;
+    placed.push(w);
+  }
+}
+/** Si un widget en chevauche un autre après une modification, il est déplacé vers une case libre. */
+function resolveOverlap(page: DeckPage, w: Widget) {
+  if (overlapsCell(w, w.x ?? 1, w.y ?? 1, page.widgets)) {
+    const cell = findFreeCell(page.widgets, wSize(w), w);
+    w.x = cell.x; w.y = cell.y;
+  }
+}
 
 /* ------------------------------- styles ------------------------------- */
 function injectStyles() {
@@ -99,7 +135,9 @@ function injectStyles() {
 #deck .pal button { display: block; width: 100%; margin-bottom: 6px; text-align: left; background: #181d27;
   border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
 #deck .pal button:hover { border-color: #d1232a; }
-#deck .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 760px; }
+#deck .grid { position: relative; display: grid; grid-template-columns: repeat(3, 220px); grid-auto-rows: 96px; gap: 10px; width: fit-content; }
+/* Placement libre : le widget garde SA position (colonne + ligne via --x/--y). Pas de flux qui tasse. */
+#deck .w { grid-row: var(--y); grid-column: var(--x) / span var(--s); }
 #deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative; min-height: 70px; user-select: none; }
 #deck .w.sel { border-color: #d1232a; }
 #deck .w .lbl { color: #7d8a9b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
@@ -367,6 +405,8 @@ export function openDeckEditor(): void {
         pal.append(h('button', { type: 'button', onclick: () => {
           const w: Widget = p.t === 'button' ? { t: 'button', action: 'v_lights', label: 'Lumières' } : { t: p.t, field: defaultFieldFor(p.t), size: 1 };
           if (p.t === 'ship' || p.t === 'graph') w.size = 2;
+          const cell = findFreeCell(layout.pages[curPage].widgets, wSize(w));
+          w.x = cell.x; w.y = cell.y;
           layout.pages[curPage].widgets.push(w);
           selected = layout.pages[curPage].widgets.length - 1;
           paintAll();
@@ -407,14 +447,20 @@ export function openDeckEditor(): void {
     const grip = e.currentTarget as HTMLElement;
     grip.setPointerCapture(e.pointerId);
     const rect = d.getBoundingClientRect();
-    const ghost = h('div', { class: 'ghost' }, '⠿ ' + (d.querySelector('.lbl')?.textContent || 'widget'));
+    const ghost = h('div', { class: 'ghost' }, '⠇ ' + (d.querySelector('.lbl')?.textContent || 'widget'));
     ghost.style.width = rect.width + 'px'; ghost.style.height = rect.height + 'px';
     root.append(ghost);
     document.body.classList.add('deck-noselect');
     d.classList.add('dragging');
     const ph = h('div', { class: 'ph' });
-    ph.style.gridColumn = d.style.gridColumn;
-    grid.insertBefore(ph, d);
+    const setPh = (x: number, y: number, s: number) => {
+      ph.style.setProperty('--x', String(x)); ph.style.setProperty('--y', String(y)); ph.style.setProperty('--s', String(s));
+      ph.style.gridRow = String(y); ph.style.gridColumn = x + ' / span ' + s;
+      ph.dataset.x = String(x); ph.dataset.y = String(y);
+    };
+    const w0 = layout.pages[curPage].widgets[fromIdx];
+    setPh(w0.x ?? 1, w0.y ?? 1, wSize(w0));
+    grid.append(ph);
 
     const moveGhost = (x: number, y: number) => {
       ghost.style.left = (x - rect.width / 2) + 'px';
@@ -424,17 +470,16 @@ export function openDeckEditor(): void {
 
     const move = (ev: PointerEvent) => {
       moveGhost(ev.clientX, ev.clientY);
-      // Cherche le widget survolé (hors fantôme, hors emplacement, hors widget déplacé).
-      let target: HTMLElement | null = null;
-      for (const sib of [...grid.children] as HTMLElement[]) {
-        if (sib === ph || sib === d) continue;
-        const r = sib.getBoundingClientRect();
-        if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 10 && ev.clientY <= r.bottom + 10) target = sib;
-      }
-      if (target) {
-        const r = target.getBoundingClientRect();
-        grid.insertBefore(ph, ev.clientY < r.top + r.height / 2 ? target : target.nextSibling);
-      }
+      // Case cible = colonne/ligne de grille sous le curseur (magnétisme sur la case).
+      const gr = grid.getBoundingClientRect();
+      const CELL_W = 220 + 10, CELL_H = 96 + 10;
+      const col = Math.min(3, Math.max(1, Math.floor((ev.clientX - gr.left) / CELL_W) + 1));
+      const row = Math.max(1, Math.round((ev.clientY - gr.top - 48) / CELL_H) + 1);
+      // N'affiche l'emplacement que si la zone est libre (le widget déplacé est exclu).
+      const others = layout.pages[curPage].widgets.filter((_, j) => j !== fromIdx);
+      const size = wSize(layout.pages[curPage].widgets[fromIdx]);
+      const blocked = others.some((o) => o.y === row && (o.x ?? 1) < col + size && (o.x ?? 1) + wSize(o) > col);
+      if (!blocked) setPh(col, row, size);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -442,26 +487,15 @@ export function openDeckEditor(): void {
       ghost.remove();
       document.body.classList.remove('deck-noselect');
       d.classList.remove('dragging');
-      // Position finale = nb de widgets avant l'emplacement (widget déplacé exclu).
-      let dest = 0;
-      for (const sib of [...grid.children]) {
-        if (sib === d) continue;
-        if (sib === ph) break;
-        dest++;
-      }
       ph.remove();
-      const ws = layout.pages[curPage].widgets;
-      if (dest !== fromIdx) {
-        const [moved] = ws.splice(fromIdx, 1);
-        ws.splice(dest, 0, moved);
-        selected = dest;
+      const w = layout.pages[curPage].widgets[fromIdx];
+      const gx = Number(ph.dataset.x), gy = Number(ph.dataset.y);
+      if (!Number.isNaN(gx) && !Number.isNaN(gy) && (gx !== w.x || gy !== w.y)) {
+        w.x = gx; w.y = gy;
         dragJustNow = true;
         window.setTimeout(() => { dragJustNow = false; }, 350);
-        paintAll();
-      } else {
-        // Pas de changement : repeint simplement (supprime l'emplacement).
-        paintPreview();
       }
+      paintPreview();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -478,6 +512,10 @@ export function openDeckEditor(): void {
       const d = bw.el;
       if (i === selected) d.classList.add('sel');
       d.dataset.idx = String(i);
+      // Placement libre : position explicite (colonne/ligne) via variables CSS.
+      d.style.setProperty('--x', String(w.x ?? 1));
+      d.style.setProperty('--y', String(w.y ?? 1));
+      d.style.setProperty('--s', String(wSize(w)));
       // Widget interactif : badge ⚡ + déclenchement de l'action via le SDK (test depuis l'éditeur).
       if (w.action && w.t !== 'button') {
         d.classList.add('act');
@@ -507,7 +545,7 @@ export function openDeckEditor(): void {
       built.push(bw);
     });
     for (const b of built) b.update(snap);
-    if (!page.widgets.length) grid.append(h('p', { class: 'preview-hint', style: 'grid-column:span 3' }, 'Page vide : ajoute des widgets depuis la palette à gauche.'));
+    if (!page.widgets.length) grid.append(h('p', { class: 'preview-hint', style: 'grid-column:1 / span 3;grid-row:1' }, 'Page vide : ajoute des widgets depuis la palette à gauche.'));
   }
 
   function paintProps() {
@@ -550,7 +588,7 @@ export function openDeckEditor(): void {
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Libellé'), lab));
     const sizeSel = h('select');
     for (const s of [1, 2, 3]) sizeSel.append(h('option', { value: String(s), selected: (w.size || 1) === s }, s === 1 ? 'Petit (1 colonne)' : s === 2 ? 'Moyen (2 colonnes)' : 'Large (3 colonnes)'));
-    sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); paintPreview(); saveHubLayout(layout); });
+    sizeSel.addEventListener('change', () => { w.size = Number(sizeSel.value); resolveOverlap(layout.pages[curPage], w); paintPreview(); saveHubLayout(layout); });
     props.append(h('div', { class: 'prop' }, h('label', {}, 'Taille'), sizeSel));
     if (w.t !== 'button') {
       // Action optionnelle au clic : tout widget (jauge, valeur, lampe…) peut aussi déclencher.
