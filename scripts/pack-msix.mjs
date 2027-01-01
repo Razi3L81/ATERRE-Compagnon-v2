@@ -15,7 +15,7 @@
  * Sortie : 9265Creazi3L.ATERRECompagnon_<version>_x64.msix + .msixupload (upload Partner Center)
  */
 import { execSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const run = (c) => { console.log(`> ${c}`); execSync(c, { stdio: 'inherit' }); };
@@ -29,8 +29,11 @@ copyFileSync('src-tauri/target/release/aterre-compagnon.exe', 'msix/aterre-compa
 run('winapp package msix --cert devcert.pfx');
 
 // Le Partner Center attend un fichier .msixupload : simple archive zip contenant le .msix.
-const msix = readdirSync('.').find((f) => /^\d{4}Creazi3L\.ATERRECompagnon_.+_x64\.msix$/.test(f));
-if (!msix) throw new Error('.msix introuvable après packaging');
+// Version lue dans le manifeste — on ne doit JAMAIS zipper un vieux .msix d'une session précédente.
+const ver = readFileSync('msix/Package.appxmanifest', 'utf8').match(/Version="([^"]+)"/)?.[1]
+  ?? (() => { throw new Error('Version introuvable dans msix/Package.appxmanifest'); })();
+const msix = readdirSync('.').find((f) => f.endsWith(`_${ver}_x64.msix`));
+if (!msix) throw new Error(`.msix de la version ${ver} introuvable après packaging`);
 const zip = msix.replace(/\.msix$/, '.zip');
 run(`powershell -NoProfile -Command "Compress-Archive -Force -Path '${msix}' -DestinationPath '${zip}'"`);
 execSync(`move /Y "${zip}" "${msix.replace(/\.msix$/, '.msixupload')}"`, { stdio: 'inherit' });
