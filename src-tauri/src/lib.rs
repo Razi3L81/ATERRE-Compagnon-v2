@@ -6,6 +6,7 @@ mod hotkeys;
 mod gametools;
 mod gametools_core;
 mod screenshots;
+mod logbook;
 mod telemetry;
 mod telemetry_core;
 mod stream_server;
@@ -789,6 +790,8 @@ pub fn run() {
             mobile_server::hub_status,
             mobile_server::hub_set_enabled,
             mobile_server::hub_layout_push,
+            logbook::sc_logs_info,
+            logbook::sc_log_tail,
             mobile_server::hub_data_push,
             mobile_binds::hub_set_actions,
             screenshots::latest_screenshot,
