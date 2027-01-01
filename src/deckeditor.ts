@@ -38,18 +38,19 @@ const DEVICE_PRESETS: { name: string; w: number; h: number }[] = [
 ];
 let DEVICE_W = 390;
 const wSize = (w: Widget) => Math.min(NCOLS, Math.max(1, w.size || 1));
-const wRows = (w: Widget) => Math.min(3, Math.max(1, w.h || ((w.t === 'gauge' || w.t === 'ship' || w.t === 'graph') ? 2 : 1)));
+const wRows = (w: Widget) => Math.min(3, Math.max(1, w.h || (w.t === 'route' ? 3 : ((w.t === 'gauge' || w.t === 'ship' || w.t === 'graph' || w.t === 'ring') ? 2 : 1))));
 
 const WIDGET_TYPES: { t: string; label: string }[] = [
   { t: 'gauge', label: '🎯 Jauge' }, { t: 'bar', label: '▬ Barre' }, { t: 'value', label: '123 Valeur' },
   { t: 'pip', label: '⠿ Pips' }, { t: 'lamp', label: '💡 Lampe' }, { t: 'graph', label: '📈 Graphe' },
-  { t: 'ship', label: '🚀 Vaisseau (boucliers)' }, { t: 'toggle', label: '⏻ Toggle (ON/OFF)' }, { t: 'button', label: '🔘 Bouton' },
+  { t: 'ship', label: '🚀 Vaisseau (boucliers)' }, { t: 'ring', label: '◌ Anneau boucliers' }, { t: 'toggle', label: '⏻ Toggle (ON/OFF)' }, { t: 'button', label: '🔘 Bouton' },
+  { t: 'route', label: '☑ Trajet (PC → mobile)' },
   { t: 'spacer', label: '␣ Tuile vide (calage)' },
 ];
 
 const DEFAULT_LAYOUT: DeckLayout = { pages: [
   { name: 'Vol', widgets: [
-    { t: 'ship', label: 'Boucliers', size: 2 },
+    { t: 'ring', label: 'Boucliers', size: 2 },
     { t: 'gauge', field: 'hull' },
     { t: 'gauge', field: 'h2_fuel' },
     { t: 'gauge', field: 'qt_fuel' },
@@ -59,7 +60,10 @@ const DEFAULT_LAYOUT: DeckLayout = { pages: [
     { t: 'button', action: 'v_toggle_landing_system', label: 'Train' },
     { t: 'button', action: 'v_lights', label: 'Lumières' },
     { t: 'button', action: 'v_toggle_all_doors', label: 'Portes' },
-    { t: 'button', action: 'v_flightready', label: 'Prêt au vol' },
+    { t: 'button', action: 'v_flightready', action2: 'v_power_toggle', label: 'Prêt au vol' },
+  ]},
+  { name: 'Trajet', widgets: [
+    { t: 'route', size: 3, h: 3 },
   ]},
   { name: 'Puissance', widgets: [
     { t: 'pip', field: 'pwr_weapons' }, { t: 'pip', field: 'pwr_shields' }, { t: 'pip', field: 'pwr_engines' },
@@ -72,7 +76,7 @@ const DEFAULT_LAYOUT: DeckLayout = { pages: [
     { t: 'gauge', field: 'hull' },
     { t: 'value', field: 'qt_state' }, { t: 'value', field: 'qt_dest', size: 2 },
     { t: 'value', field: 'qt_dist' }, { t: 'value', field: 'qt_eta' },
-    { t: 'toggle', action: 'v_power_set_shields_on', action2: 'v_power_set_shields_off', label: 'Boucliers' },
+    { t: 'toggle', action: 'v_power_toggle_shields', label: 'Boucliers' },
   ]},
 ]};
 
@@ -84,12 +88,47 @@ const norm = (l: unknown): DeckLayout => {
     ? { device: j.device, pages: j.pages.map((p) => ({ name: p.name || 'Page', widgets: (p.widgets || []).map((w) => {
         const { x: _x, y: _y, ...rest } = w as Widget & { x?: number; y?: number };
         void _x; void _y;
-        return rest;
+        return migrateWidget(rest as Widget);
       }) })) }
     : JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
   if (!out.device || !out.device.w || !out.device.h) out.device = { w: 390, h: 844 };
   return out;
 };
+
+/* Migration : toggles à UNE action (le jeu bascule l'état lui-même), actions legacy corrigées. */
+function migrateWidget(w: Widget): Widget {
+  if (w.t === 'toggle') {
+    if (w.action === 'v_power_set_shields_on' || w.action === 'v_power_set_shields_off') w.action = 'v_power_toggle_shields';
+    if (!w.action && w.action2) w.action = w.action2;
+    delete w.action2;
+  }
+  if (w.t === 'button' && w.action === 'v_flightready' && !w.action2) w.action2 = 'v_power_toggle';
+  return w;
+}
+
+/* Déclenchement d'une action de cockpit depuis l'aperçu PC (comme sur le téléphone) : via le SDK. */
+async function fireWidgetAction(w: Widget, el: HTMLElement): Promise<void> {
+  const flash = (ok: boolean) => {
+    el.classList.add(ok ? 'flash-ok' : 'flash-err');
+    window.setTimeout(() => el.classList.remove('flash-ok', 'flash-err'), ok ? 900 : 1500);
+  };
+  let act: string | undefined;
+  if (w.t === 'toggle') {
+    act = w.action || (w as Widget & { action2?: string }).action2; // UNE action, à chaque appui
+    if ((el as any)._setToggle) (el as any)._setToggle(!((el as any)._getToggle ? (el as any)._getToggle() : false));
+  } else if (w.t === 'button') {
+    const st = !!(el as any)._bstate; // bouton à 2 temps : action puis action2
+    act = (w as Widget & { action2?: string }).action2 ? (st ? (w as Widget & { action2?: string }).action2 : w.action) : w.action;
+    (el as any)._bstate = !st;
+  } else act = w.action;
+  if (!act) return;
+  try { await Tel.trigger(act); flash(true); }
+  catch {
+    if (w.t === 'button') (el as any)._bstate = !((el as any)._bstate);
+    else if (w.t === 'toggle' && (el as any)._setToggle && (el as any)._getToggle) (el as any)._setToggle(!(el as any)._getToggle());
+    flash(false);
+  }
+}
 
 /* ------------------------------- styles ------------------------------- */
 function injectStyles() {
@@ -97,76 +136,105 @@ function injectStyles() {
   const st = document.createElement('style');
   st.id = 'deckcss';
   st.textContent = `
-#deck { position: fixed; inset: 0; background: #0b0e13; color: #d9e0e8; z-index: 90; display: flex; flex-direction: column;
+#deck { position: fixed; inset: 0; background: #060708; color: #e8e4da; z-index: 90; display: flex; flex-direction: column;
   font: 500 14px/1.45 system-ui, 'Segoe UI', sans-serif; }
-#deck .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #12161e; border-bottom: 1px solid #232a36; }
+#deck .bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #130505; border-bottom: 1px solid #2b2727; }
 #deck .bar h2 { margin: 0; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; }
-#deck .bar h2 .gridv { color: #35b9c6; font-size: 11px; text-transform: none; letter-spacing: 0; }
+#deck .bar h2 .gridv { color: #ef4048; font-size: 11px; text-transform: none; letter-spacing: 0; }
 #deck .bar .sp { flex: 1; }
-#deck .btn2 { background: #181d27; border: 1px solid #232a36; color: #d9e0e8; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
-#deck .btn2:hover { border-color: #d1232a; }
-#deck .btn2.on { border-color: #d1232a; color: #35b9c6; background: rgba(209,35,42,.12); }
+#deck .btn2 { background: #1f0708; border: 1px solid #2b2727; color: #e8e4da; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+#deck .btn2:hover { border-color: #ef4048; }
+#deck .btn2.on { border-color: #ef4048; color: #ef4048; background: rgba(209,35,42,.12); }
 #deck .body { flex: 1; display: flex; min-height: 0; }
-#deck .left { width: 240px; overflow: auto; background: #0e1218; border-right: 1px solid #232a36; padding: 10px; }
+#deck .left { width: 240px; overflow: auto; background: #0a0303; border-right: 1px solid #2b2727; padding: 10px; }
 #deck .main { flex: 1; overflow: hidden; display: flex; flex-direction: column; padding: 14px; }
-#deck .right { width: 280px; overflow: auto; background: #0e1218; border-left: 1px solid #232a36; padding: 10px; }
-#deck .preview-hint { color: #7d8a9b; font-size: 12px; margin: 0 0 10px; }
+#deck .right { width: 280px; overflow: auto; background: #0a0303; border-left: 1px solid #2b2727; padding: 10px; }
+#deck .preview-hint { color: #96958c; font-size: 12px; margin: 0 0 10px; }
 #deck .pages-list button { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent;
-  color: #d9e0e8; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
-#deck .pages-list button.on { background: #181d27; border-color: #232a36; }
-#deck .pal button { display: block; width: 100%; margin-bottom: 6px; text-align: left; background: #181d27;
-  border: 1px solid #232a36; color: #d9e0e8; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
-#deck .pal button:hover { border-color: #d1232a; }
+  color: #e8e4da; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+#deck .pages-list button.on { background: #1f0708; border-color: #2b2727; }
+#deck .pal button { display: block; width: 100%; margin-bottom: 6px; text-align: left; background: #1f0708;
+  border: 1px solid #2b2727; color: #e8e4da; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
+#deck .pal button:hover { border-color: #ef4048; }
 
 /* cadre appareil : proportions de l'écran, mis à l'échelle sans scroll ni déformation */
 #deck .devbar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
-#deck .devbar select, #deck .devbar input { background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+#deck .devbar select, #deck .devbar input { background: #060708; color: #e8e4da; border: 1px solid #2b2727; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
 #deck .devbar input { width: 64px; }
-#deck .devbar .dim { color: #7d8a9b; font-size: 12px; }
+#deck .devbar .dim { color: #96958c; font-size: 12px; }
 #deck .devwrap { }
-#deck .device { background: #06080b; border: 2px solid #232a36; border-radius: 18px; padding: 10px; transform-origin: top left; }
-#deck .dscreen { overflow: hidden; border-radius: 10px; background: #0b0e13; padding: 8px; }
+#deck .device { background: #06080b; border: 2px solid #2b2727; border-radius: 18px; padding: 10px; transform-origin: top left;
+  font-family: Electrolize, Bahnschrift, 'Segoe UI', sans-serif; }
+#deck .dscreen { overflow: hidden; border-radius: 10px; background: radial-gradient(120% 100% at 50% 0%, #1a0e10 0%, #060708 70%); padding: 8px; }
 #deck .dscreen::-webkit-scrollbar { width: 8px; }
-#deck .dscreen::-webkit-scrollbar-thumb { background: #232a36; border-radius: 4px; }
+#deck .dscreen::-webkit-scrollbar-thumb { background: #2b2727; border-radius: 4px; }
 
 /* la grille : SÉQUENCE auto-tassée (aucune coordonnée) */
 #deck .grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: ${ROW_H}px; gap: ${GAP}px; align-content: start; }
-#deck .w { background: #12161e; border: 1px solid #232a36; border-radius: 12px; padding: 10px 12px; position: relative;
+#deck .w { background: #130505; border: 1px solid #2b2727; border-radius: 12px; padding: 10px 12px; position: relative;
   min-height: 0; min-width: 0; user-select: none; overflow: hidden; display: flex; flex-direction: column; }
-#deck .w .lbl { color: #7d8a9b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+#deck .w .lbl { color: #96958c; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 #deck .w .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-#deck .w .hbar { height: 5px; border-radius: 3px; background: #232a36; margin-top: 7px; overflow: hidden; }
-#deck .w .hbar i { display: block; height: 100%; width: 0; background: #33d17a; border-radius: 3px; }
+#deck .w .hbar { height: 5px; border-radius: 3px; background: #2b2727; margin-top: 7px; overflow: hidden; }
+#deck .w .hbar i { display: block; height: 100%; width: 0; background: #34d399; border-radius: 3px; }
 #deck .w svg { flex: 1; min-height: 0; width: 100%; }
 #deck canvas { width: 100%; height: 100%; display: block; flex: 1; min-height: 0; }
-#deck .w.sel { box-shadow: 0 0 0 1px #d1232a; }
-#deck .w.editing { border-style: dashed; border-color: rgba(53,185,198,.45); cursor: move; }
+#deck .w.sel { box-shadow: 0 0 0 1px #ef4048; }
+#deck .w.editing { border-style: dashed; border-color: rgba(239,64,72,.45); cursor: move; }
 #deck .w.dragging { opacity: .85; box-shadow: 0 10px 30px rgba(0,0,0,.55); z-index: 10; }
-#deck .w.inserts::before { content: ''; position: absolute; inset: -8px 0 auto 0; height: 0; border-top: 3px solid #35b9c6; z-index: 8; margin-top: -3px; }
+#deck .w.inserts::before { content: ''; position: absolute; inset: -8px 0 auto 0; height: 0; border-top: 3px solid #ef4048; z-index: 8; margin-top: -3px; }
 #deck .delx { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; display: none; z-index: 6;
-  background: rgba(224,52,58,.18); border: 1px solid rgba(224,52,58,.55); color: #ff9b9e; border-radius: 6px;
+  background: rgba(239,64,72,.18); border: 1px solid rgba(239,64,72,.55); color: #ff7b81; border-radius: 6px;
   font-size: 11px; cursor: pointer; align-items: center; justify-content: center; }
 #deck .w.editing .delx { display: flex; }
-#deck .w.flash-ok { border-color: #33d17a !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
-#deck .w.flash-err { border-color: #e0343a !important; box-shadow: 0 0 10px rgba(224,52,58,.35); }
-#deck .act-badge { position: absolute; top: 5px; left: 8px; color: #35b9c6; font-size: 11px; z-index: 3; opacity: .9; }
-#deck .w.spacer { background: repeating-linear-gradient(135deg, #10141b 0 10px, #141926 10px 20px); }
+#deck .w.flash-ok { border-color: #34d399 !important; box-shadow: 0 0 10px rgba(51,209,122,.35); }
+#deck .w.flash-err { border-color: #ef4048 !important; box-shadow: 0 0 10px rgba(239,64,72,.35); }
+#deck .act-badge { position: absolute; bottom: 5px; right: 8px; top: auto; left: auto; color: #ef4048; font-size: 11px; z-index: 3; opacity: .9; }
+/* Interrupteur à bascule Citizen Telemetry : slide chanfreiné + état (rendu identique au mobile) */
+#deck .w.toggle { position: relative; }
+#deck .toggle .tstate { font: 400 14px/1.2 Electrolize, Bahnschrift, 'Segoe UI', sans-serif; color: #96958c;
+  letter-spacing: .03em; margin-top: 3px; text-transform: uppercase; }
+#deck .toggle.light-on .tstate { color: #ff7b81; }
+#deck .toggle .slide { position: absolute; right: 10px; bottom: 10px; width: 40px; height: 18px;
+  border: 1px solid rgba(150,149,140,.55); background: #0a0303; border-radius: 6px 0; }
+#deck .toggle .slide span { position: absolute; top: 2px; bottom: 2px; left: 2px; width: 46%;
+  background: #96958c; opacity: .55; border-radius: 5px 0; transition: left .15s, right .15s, background .15s, opacity .15s; }
+#deck .toggle.light-on .slide { border-color: #ff7b81; background: #200c0e; }
+#deck .toggle.light-on .slide span { left: auto; right: 2px; background: #e8e4da; opacity: 1; box-shadow: 0 0 9px #ff7b81; }
+/* Anneau boucliers Citizen Telemetry : géométrie exacte de ShieldDiagram (220×190) */
+#deck .ring svg { flex: 1; min-height: 0; display: block; overflow: visible; }
+#deck .ring circle { fill: none; stroke-width: 9; stroke-linecap: butt; transition: stroke .3s ease; }
+#deck .ring .arc-track { stroke: #2b2727; }
+#deck .ring .arcv { stroke: #ef4048; }
+#deck .ring .arcv.tone-good, #deck .ring .fval.tone-good, #deck .ring .gval.tone-good { stroke: #34d399; fill: #34d399; }
+#deck .ring .arcv.tone-caution, #deck .ring .fval.tone-caution, #deck .ring .gval.tone-caution { stroke: #fbbf24; fill: #fbbf24; }
+#deck .ring .arcv.tone-danger, #deck .ring .fval.tone-danger, #deck .ring .gval.tone-danger { stroke: #ef4048; fill: #ef4048; }
+#deck .ring .fval, #deck .ring .gval { stroke: none; }
+#deck .ring text { font-family: Electrolize, Bahnschrift, 'Segoe UI', sans-serif; text-anchor: middle; }
+#deck .ring .fnum, #deck .ring .glbl { fill: #96958c; font-size: 8px; font-weight: 600; letter-spacing: .08em; }
+#deck .ring .fval { font-size: 12px; font-weight: 700; }
+#deck .ring .fval.tone-none { fill: #96958c; }
+#deck .ring .gval { font-size: 15px; font-weight: 700; fill: #ff7b81; }
+#deck .ring .ship { fill: #320d0f; stroke: #ef4048; stroke-width: 1.5; stroke-linejoin: round; }
+#deck .ring .ship.tone-caution { stroke: #fbbf24; fill: #33151a; }
+#deck .ring .ship.tone-danger { stroke: #ef4048; fill: #33151a; }
+#deck .w.spacer { background: repeating-linear-gradient(135deg, #0f0708 0 10px, #1a0d0e 10px 20px); }
 #deck .w.spacer .slbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  color: #3a4454; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
-#deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #12161e; border: 1px solid #35b9c6;
-  border-radius: 10px; opacity: .92; box-shadow: 0 10px 28px rgba(0,0,0,.55); padding: 6px 12px; color: #d9e0e8; font-size: 12px; font-weight: 600; }
+  color: #4a3a3c; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+#deck .ghost { position: fixed; z-index: 99; pointer-events: none; background: #130505; border: 1px solid #ef4048;
+  border-radius: 10px; opacity: .92; box-shadow: 0 10px 28px rgba(0,0,0,.55); padding: 6px 12px; color: #e8e4da; font-size: 12px; font-weight: 600; }
 
 #deck .prop { margin-bottom: 10px; }
-#deck .prop label { display: block; color: #7d8a9b; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
-#deck .prop select, #deck .prop input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; }
-#deck .acur { background: #181d27; border: 1px solid #232a36; border-left: 3px solid #35b9c6; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #7d8a9b; margin-bottom: 6px; }
-#deck .acur b { color: #35b9c6; font-family: ui-monospace, monospace; }
-#deck .apick input { width: 100%; background: #0b0e13; color: #d9e0e8; border: 1px solid #232a36; border-radius: 8px; padding: 8px; font-size: 13px; margin-bottom: 6px; }
-#deck .alist { max-height: 300px; overflow: auto; border: 1px solid #232a36; border-radius: 8px; }
-#deck .alist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #1a2029; color: #d9e0e8; padding: 7px 10px; font-size: 12px; cursor: pointer; }
-#deck .alist button:hover { background: #181d27; }
-#deck .alist button.on { color: #35b9c6; background: #181d27; }
-#deck .acat { padding: 5px 10px 3px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #7d8a9b; background: #0e1218; position: sticky; top: 0; }
+#deck .prop label { display: block; color: #96958c; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
+#deck .prop select, #deck .prop input { width: 100%; background: #060708; color: #e8e4da; border: 1px solid #2b2727; border-radius: 8px; padding: 8px; font-size: 13px; }
+#deck .acur { background: #1f0708; border: 1px solid #2b2727; border-left: 3px solid #ef4048; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #96958c; margin-bottom: 6px; }
+#deck .acur b { color: #ef4048; font-family: ui-monospace, monospace; }
+#deck .apick input { width: 100%; background: #060708; color: #e8e4da; border: 1px solid #2b2727; border-radius: 8px; padding: 8px; font-size: 13px; margin-bottom: 6px; }
+#deck .alist { max-height: 300px; overflow: auto; border: 1px solid #2b2727; border-radius: 8px; }
+#deck .alist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #221f1f; color: #e8e4da; padding: 7px 10px; font-size: 12px; cursor: pointer; }
+#deck .alist button:hover { background: #1f0708; }
+#deck .alist button.on { color: #ef4048; background: #1f0708; }
+#deck .acat { padding: 5px 10px 3px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #96958c; background: #0a0303; position: sticky; top: 0; }
 body.deck-noselect { user-select: none; }
 `;
   document.head.append(st);
@@ -190,15 +258,15 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
         e.setAttribute('fill', 'none'); e.setAttribute('stroke-width', '9'); e.setAttribute('stroke-linecap', 'round');
         e.setAttribute('pathLength', '100'); e.setAttribute('stroke', stroke); return e;
       };
-      svg.append(p('#232a36'));
-      const arc = p('#33d17a'); arc.setAttribute('stroke-dasharray', '0 100'); svg.append(arc);
+      svg.append(p('#2b2727'));
+      const arc = p('#34d399'); arc.setAttribute('stroke-dasharray', '0 100'); svg.append(arc);
       const gv = mk('val', '—'); gv.style.fontSize = '16px';
       d.append(mk('lbl', w.label || fieldLabel(w.field)), svg, gv);
       update = (snap) => {
         const f = w.field ? vals(snap)[w.field] : undefined;
         const frac = f?.frac != null ? Math.max(0, Math.min(1, f.frac)) : null;
         arc.setAttribute('stroke-dasharray', (frac == null ? 0 : Math.round(frac * 100)) + ' 100');
-        arc.setAttribute('stroke', frac == null ? '#7d8a9b' : frac < .15 ? '#e0343a' : frac < .35 ? '#e3a72f' : '#33d17a');
+        arc.setAttribute('stroke', frac == null ? '#96958c' : frac < .15 ? '#ef4048' : frac < .35 ? '#fbbf24' : '#34d399');
         gv.textContent = f ? (f.text || '—') : '—';
       };
       break;
@@ -231,23 +299,23 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
         const f = w.field ? vals(snap)[w.field] : undefined;
         const n = f?.num != null ? Math.round(f.num) : null, max = f?.max != null ? Math.round(f.max) : null;
         clear(box);
-        if (max) for (let i = 0; i < max; i++) box.append(h('i', { style: `flex:1;border-radius:2px;background:${i < (n || 0) ? '#35b9c6' : '#232a36'}` }));
+        if (max) for (let i = 0; i < max; i++) box.append(h('i', { style: `flex:1;border-radius:2px;background:${i < (n || 0) ? '#ef4048' : '#2b2727'}` }));
         else box.textContent = '—';
       };
       break;
     }
     case 'lamp': {
       d.append(mk('lbl', w.label || fieldLabel(w.field)), h('div', { style: 'flex:1;display:flex;align-items:center' },
-        h('span', { class: 'lampdot', style: 'display:inline-block;width:18px;height:18px;border-radius:50%;background:#232a36' })), mk('val', '—'));
+        h('span', { class: 'lampdot', style: 'display:inline-block;width:18px;height:18px;border-radius:50%;background:#2b2727' })), mk('val', '—'));
       const dot = d.querySelector('.lampdot') as HTMLElement, val = d.querySelector('.val') as HTMLElement;
       val.style.fontSize = '13px';
       update = (snap) => {
         const f = w.field ? vals(snap)[w.field] : undefined;
         const on = stateOn(f);
-        dot.style.background = on ? '#e0343a' : '#232a36';
-        dot.style.boxShadow = on ? '0 0 8px #e0343a' : 'none';
+        dot.style.background = on ? '#ef4048' : '#2b2727';
+        dot.style.boxShadow = on ? '0 0 8px #ef4048' : 'none';
         val.textContent = f ? (f.text || (on ? 'alerte' : 'nominal')) : '—';
-        val.style.color = on ? '#e0343a' : '#7d8a9b';
+        val.style.color = on ? '#ef4048' : '#96958c';
       };
       break;
     }
@@ -257,6 +325,67 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
       update = () => drawGraph(cv, (w.field && graphSamples.get(w.field)) || []);
       break;
     }
+    case 'ring': {
+      // Diagramme boucliers — port exact de ShieldDiagram.svelte (Citizen Telemetry), identique au mobile :
+      // 4 arcs centrés (1 en haut), qui se vident vers leur milieu, n° de face + %, GLOBAL sous le vaisseau.
+      const CX = 110, CY = 95, R = 58, LR = 82, SEG = 90, GAP = 8, SPAN = SEG - GAP;
+      const KEYS = ['shield_front', 'shield_right', 'shield_back', 'shield_left'];
+      d.classList.add('ring');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 220 190');
+      const mkEl = (tag: string, cls?: string) => {
+        const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        if (cls) e.setAttribute('class', cls); return e;
+      };
+      const arcs: SVGElement[] = [], fvals: SVGElement[] = [];
+      for (let i = 0; i < 4; i++) {
+        const mid = i * SEG;
+        const track = mkEl('circle', 'arc-track');
+        track.setAttribute('cx', String(CX)); track.setAttribute('cy', String(CY)); track.setAttribute('r', String(R));
+        track.setAttribute('pathLength', '360'); track.setAttribute('stroke-dasharray', SPAN + ' 360');
+        track.setAttribute('transform', 'rotate(' + (mid - SPAN / 2 - 90) + ' ' + CX + ' ' + CY + ')');
+        svg.append(track);
+        const arc = mkEl('circle', 'arcv');
+        arc.setAttribute('cx', String(CX)); arc.setAttribute('cy', String(CY)); arc.setAttribute('r', String(R));
+        arc.setAttribute('pathLength', '360'); arc.setAttribute('stroke-dasharray', '0 360');
+        svg.append(arc); arcs.push(arc);
+        const rad = ((mid - 90) * Math.PI) / 180;
+        const px = CX + LR * Math.cos(rad), py = CY + LR * Math.sin(rad);
+        const num = mkEl('text', 'fnum');
+        num.setAttribute('x', px.toFixed(1)); num.setAttribute('y', (py - 5).toFixed(1)); num.textContent = String(i + 1);
+        const val = mkEl('text', 'fval tone-none');
+        val.setAttribute('x', px.toFixed(1)); val.setAttribute('y', (py + 8).toFixed(1)); val.textContent = '—';
+        svg.append(num, val); fvals.push(val);
+      }
+      const shipPath = mkEl('path', 'ship');
+      shipPath.setAttribute('d', 'M110 58 117 74 128 80 124 96 110 91 96 96 92 80 103 74Z');
+      const gval = mkEl('text', 'gval tone-none'); gval.setAttribute('x', '110'); gval.setAttribute('y', '125'); gval.textContent = '—';
+      const glbl = mkEl('text', 'glbl'); glbl.setAttribute('x', '110'); glbl.setAttribute('y', '136'); glbl.textContent = 'GLOBAL';
+      svg.append(shipPath, gval, glbl);
+      d.append(mk('lbl', w.label || 'Boucliers'), svg);
+      update = (snap) => {
+        const v = vals(snap);
+        let sum = 0, n = 0;
+        const pcOf = (f: any) => (f?.frac != null ? Math.round(Math.max(0, Math.min(1, f.frac)) * 100) : null);
+        for (let i = 0; i < 4; i++) {
+          const pc = pcOf(v[KEYS[i]]);
+          const mid = i * SEG;
+          const span = pc == null ? 0 : SPAN * pc / 100;
+          const tone = pc == null ? 'none' : pc >= 60 ? 'good' : pc >= 30 ? 'caution' : 'danger';
+          arcs[i].setAttribute('stroke-dasharray', span + ' 360');
+          arcs[i].setAttribute('transform', 'rotate(' + (mid - span / 2 - 90) + ' ' + CX + ' ' + CY + ')');
+          arcs[i].setAttribute('class', 'arcv tone-' + tone);
+          fvals[i].textContent = pc == null ? '—' : pc + '%';
+          fvals[i].setAttribute('class', 'fval tone-' + tone);
+          if (pc != null) { sum += pc; n++; }
+        }
+        gval.textContent = n ? Math.round(sum / n) + '%' : '—';
+        gval.setAttribute('class', 'gval ' + (n ? (sum / n >= 60 ? 'tone-good' : sum / n >= 30 ? 'tone-caution' : 'tone-danger') : 'tone-none'));
+        const hull = v.hull?.frac != null ? v.hull.frac * 100 : null;
+        shipPath.setAttribute('class', 'ship' + (hull == null ? '' : hull >= 60 ? '' : hull >= 30 ? ' tone-caution' : ' tone-danger'));
+      };
+      break;
+    }
     case 'ship': {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 120 70');
@@ -264,33 +393,43 @@ function buildWidget(w: Widget): { el: HTMLElement; update: (snap: TelSnapshot |
       const rect = (x: number, y: number, w2: number, h2: number) => {
         const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         r.setAttribute('x', String(x)); r.setAttribute('y', String(y)); r.setAttribute('width', String(w2)); r.setAttribute('height', String(h2));
-        r.setAttribute('rx', '4'); r.setAttribute('fill', '#232a36'); svg.append(r); return r;
+        r.setAttribute('rx', '4'); r.setAttribute('fill', '#2b2727'); svg.append(r); return r;
       };
-      const hull = rect(30, 10, 60, 50); hull.setAttribute('stroke', '#181d27');
+      const hull = rect(30, 10, 60, 50); hull.setAttribute('stroke', '#1f0708');
       const fl = rect(20, 10, 9, 50), fr = rect(91, 10, 9, 50), ff = rect(30, 2, 60, 7), fb = rect(30, 61, 60, 7);
       d.append(mk('lbl', w.label || 'Boucliers'), svg);
       update = (snap) => {
         const v = vals(snap);
         for (const [el, f] of [[fl, v.shield_left], [fr, v.shield_right], [ff, v.shield_front], [fb, v.shield_back]] as [SVGElement, any][]) {
           const frac = f?.frac;
-          el.setAttribute('fill', frac == null ? '#232a36' : frac < .15 ? '#e0343a' : frac < .35 ? '#e3a72f' : '#33d17a');
+          el.setAttribute('fill', frac == null ? '#2b2727' : frac < .15 ? '#ef4048' : frac < .35 ? '#fbbf24' : '#34d399');
         }
       };
       break;
     }
     case 'toggle': {
-      d.append(mk('lbl', w.label || 'Toggle'), mk('val', '—'));
-      const val = d.querySelector('.val') as HTMLElement;
-      val.style.fontSize = '26px';
+      // Interrupteur Citizen Telemetry : slide chanfreiné en bas à droite + état (identique au mobile)
+      d.classList.add('toggle');
+      const chip = h('span', { class: 'tstate' }, 'OFF');
+      d.append(mk('lbl', w.label || 'Toggle'), chip, h('span', { class: 'slide' }, h('span')));
       let st = false;
       (d as any)._getToggle = () => st;
-      (d as any)._setToggle = (v: boolean) => { st = v; };
+      (d as any)._setToggle = (v: boolean) => { st = !!v; chip.textContent = st ? 'ON' : 'OFF'; d.classList.toggle('light-on', st); };
+      (d as any)._setToggle(false);
       update = (snap) => {
         const f = w.field ? vals(snap)[w.field] : undefined;
-        if (f) st = stateOn(f);
-        val.textContent = st ? 'ON' : 'OFF';
-        val.style.color = st ? '#33d17a' : '#e0343a';
+        if (f) (d as any)._setToggle(stateOn(f));
+        else (d as any)._setToggle(st);
       };
+      break;
+    }
+    case 'route': {
+      // Aperçu TRAJET : les données vivent sur le PC (route + courses poussées au hub) —
+      // ici, zone réservée avec explication ; le mobile reçoit les vraies valeurs via /appdata.
+      d.classList.add('route');
+      d.append(mk('lbl', w.label || 'Trajet'),
+        h('div', { class: 'rph', style: 'flex:1;display:flex;align-items:center;justify-content:center;text-align:center;color:#96958c;font-size:12px;padding:8px' },
+          'Route en cours + courses du jour — données poussées par l’onglet Trajet du PC (rafraîchi toutes les 8 s sur le mobile).'));
       break;
     }
     case 'spacer': {
@@ -342,8 +481,8 @@ function drawGraph(cv: HTMLCanvasElement, samples: number[]) {
   ctx.clearRect(0, 0, W, H);
   if (samples.length < 2) return;
   const min = Math.min(...samples), max = Math.max(...samples), rng = (max - min) || 1;
-  ctx.strokeStyle = '#232a36'; ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
-  ctx.strokeStyle = '#35b9c6'; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.strokeStyle = '#2b2727'; ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+  ctx.strokeStyle = '#ef4048'; ctx.lineWidth = 2; ctx.beginPath();
   samples.forEach((s, i) => {
     const x = i / (samples.length - 1) * (W - 4) + 2;
     const y = H - 6 - (s - min) / rng * (H - 12);
@@ -467,11 +606,19 @@ export function openDeckEditor(): void {
   };
   window.addEventListener('aterre-telemetry', onTel);
   cleanupFns.push(() => window.removeEventListener('aterre-telemetry', onTel));
-  void Tel.catalog().then((f) => { FIELDS_CACHE.push(...f); paintPreview(); paintProps(); });
-  void Tel.actions().then((a) => { ACTIONS_CACHE.push(...a); paintProps(); });
+  void Tel.catalog().then((f) => {
+    // Re-peuplé à chaque ouverture de l'éditeur : on vide d'abord, sinon les listes
+    // de champs/actions se dupliquent à chaque fois (champs et actions « en triple »).
+    FIELDS_CACHE.length = 0; FIELDS_CACHE.push(...f);
+    paintPreview(); paintProps();
+  });
+  void Tel.actions().then((a) => {
+    ACTIONS_CACHE.length = 0; ACTIONS_CACHE.push(...a);
+    paintProps();
+  });
 
   /* barre */
-  const savedMsg = h('span', { style: 'color:#33d17a;font-size:12px;display:none' }, '✓ poussé au hub');
+  const savedMsg = h('span', { style: 'color:#34d399;font-size:12px;display:none' }, '✓ poussé au hub');
   const editBtn = h('button', { class: 'btn2', type: 'button', title: 'Mode édition : déplacer (glisser), largeur/hauteur (réglages à droite), supprimer' }, '✏️ Édition');
   editBtn.addEventListener('click', () => {
     editMode = !editMode;
@@ -519,7 +666,8 @@ export function openDeckEditor(): void {
       for (const p of WIDGET_TYPES) {
         pal.append(h('button', { type: 'button', onclick: () => {
           const w: Widget = p.t === 'button' ? { t: 'button', action: 'v_lights', label: 'Lumières' }
-            : p.t === 'toggle' ? { t: 'toggle', action: 'v_power_set_shields_on', action2: 'v_power_set_shields_off', label: 'Boucliers' }
+            : p.t === 'toggle' ? { t: 'toggle', action: 'v_power_toggle_shields', label: 'Boucliers' }
+            : p.t === 'route' ? { t: 'route', size: 3, h: 3 }
             : p.t === 'spacer' ? { t: 'spacer' }
             : { t: p.t, field: defaultFieldFor(p.t) };
           if (p.t === 'ship' || p.t === 'graph') { w.size = 2; w.h = 2; }
@@ -672,7 +820,7 @@ export function openDeckEditor(): void {
       // badge ⚡ indicatif (l'action configurée)
       if ((w.action || w.action2) && w.t !== 'button') {
         d.classList.add('act');
-        const title = w.t === 'toggle' ? 'Toggle : ' + (w.action || '?') + ' / ' + (w.action2 || '?') : 'Action au clic : ' + (w.action || '?');
+        const title = w.t === 'toggle' ? 'Toggle : ' + (w.action || '?') : 'Action au clic : ' + (w.action || '?');
         d.append(h('span', { class: 'act-badge', title }, '⚡'));
       }
       // test du déclenchement : sur mobile uniquement ; ici clic = réglages
@@ -693,11 +841,17 @@ export function openDeckEditor(): void {
         if ((e.target as HTMLElement).closest('.delx')) return;
         startDrag(e, d, i);
       });
-      // clic = sélection + réglages (les deux modes)
+      // clic = sélection + réglages (les deux modes) ; hors édition, la tuile déclenche
+      // aussi son action de cockpit via le SDK (comme sur le téléphone).
       d.addEventListener('click', (e) => {
         if (dragJustNow) return;
         if ((e.target as HTMLElement).closest('.delx')) return;
+        const fire = !editMode && !!(w.action || (w as Widget & { action2?: string }).action2) && w.t !== 'spacer';
         selected = i; paintPreview(); paintProps();
+        if (fire) {
+          const nd = grid.children[i] as HTMLElement | undefined;
+          if (nd) void fireWidgetAction(w, nd);
+        }
       });
       grid.append(d);
       built.push(bw);
@@ -718,14 +872,14 @@ export function openDeckEditor(): void {
     } else if (w.t === 'button') {
       props.append(h('div', { class: 'prop' }, h('label', {}, 'Action du jeu (recherche)'),
         buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action)));
+      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ 2ᵉ appui (optionnel — ex : éteindre)'),
+        buildActionPicker((name) => { w.action2 = name || undefined; paintPreview(); saveHubLayout(layout); }, w.action2, true)));
     } else if (w.t === 'toggle') {
-      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action ON (activation)'),
+      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action (à chaque appui — le jeu bascule l’état)'),
         buildActionPicker((name) => { w.action = name; paintPreview(); saveHubLayout(layout); }, w.action)));
-      props.append(h('div', { class: 'prop' }, h('label', {}, '⚡ Action OFF (désactivation)'),
-        buildActionPicker((name) => { w.action2 = name; paintPreview(); saveHubLayout(layout); }, w.action2)));
-      props.append(h('div', { class: 'prop' }, h('label', {}, 'Source de l’état ON/OFF (optionnel)'),
+      props.append(h('div', { class: 'prop' }, h('label', {}, 'Source de l’état ON/OFF (optionnel, pour l’affichage)'),
         buildFieldPicker((id) => { w.field = id; paintPreview(); saveHubLayout(layout); }, w.field)));
-    } else if (w.t !== 'ship' && w.t !== 'spacer') {
+    } else if (w.t !== 'ship' && w.t !== 'ring' && w.t !== 'route' && w.t !== 'spacer') {
       props.append(h('div', { class: 'prop' }, h('label', {}, 'Champ de télémétrie (recherche)'),
         buildFieldPicker((id) => { w.field = id; paintPreview(); saveHubLayout(layout); }, w.field)));
       if (w.t !== 'gauge') { /* jauge : action au clic optionnelle aussi */
@@ -762,7 +916,7 @@ export function openDeckEditor(): void {
             if (selected! < ws.length - 1) { const [m] = ws.splice(selected!, 1); ws.splice(selected! + 1, 0, m); selected = selected! + 1; paintAll(); }
           } }, 'Avancer ▶'),
         )));
-      props.append(h('button', { class: 'btn2', type: 'button', style: 'width:100%;color:#ff9b9e;border-color:rgba(224,52,58,.5)', onclick: () => {
+      props.append(h('button', { class: 'btn2', type: 'button', style: 'width:100%;color:#ff7b81;border-color:rgba(239,64,72,.5)', onclick: () => {
         ws.splice(selected!, 1); selected = null; paintAll();
       } }, '🗑 Supprimer cette tuile'));
     }

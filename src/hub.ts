@@ -6,6 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { mergeBinds, bindsRead, type MergedBind } from './binds';
+import { loadRoute, loadRuns, runsStats } from './route';
 import { lsGet, lsSet } from './util';
 
 export interface HubStatus {
@@ -33,6 +34,29 @@ const COCKPIT_BUTTONS: { action: string; label: string }[] = [
 ];
 
 export const hubEnabled = (): boolean => lsGet<boolean>('aterre_hub_enabled', false);
+
+/* Données métier (trajet en cours + stats de courses) poussées au hub pour la page TRAJET
+   du cockpit mobile — remplace le push vers le site de l'ex-« Second écran ». */
+export function startAppDataSync(): void {
+  const push = () => {
+    if (!hubEnabled()) return;
+    const route = loadRoute();
+    const runs = loadRuns();
+    const st = runsStats();
+    const data = {
+      route: route ? {
+        commodity: route.commodity, profit: route.profit, roi: route.roi,
+        idx: route.idx, arrived: route.arrived, done: route.done,
+        stops: route.stops.map((s) => ({ name: s.name, alt: s.alt, actions: s.actions })),
+      } : null,
+      runs: { today: st.today, week: st.week, count: st.count },
+    };
+    void invoke('hub_data_push', { data }).catch(() => undefined);
+  };
+  push();
+  window.setInterval(push, 10_000);
+  window.addEventListener('aterre-route-changed', push);
+}
 
 /** Layout des pages du dashboard (source de vérité côté PC). */
 export const loadHubLayout = (): unknown => lsGet<unknown>('aterre_hub_layout', null);

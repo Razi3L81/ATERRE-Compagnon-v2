@@ -177,7 +177,6 @@ export interface GalleryItem { id: number; title: string; kind: 'hud' | 'theme';
 export interface GalleryData { items: GalleryItem[]; updated?: string }
 export interface SharedTimer { id: string; type: 'vault' | 'event'; label: string; ends_at: number; created: number; author: string }
 export interface SharedTimersData { timers: SharedTimer[]; server_time: number }
-export interface SecondScreenLink { token: string; url: string }
 export interface VoicePackMeta { id: string; name: string; voice: string; count: number; at: string; size: number }
 export interface VoicePackJson { app: string; name: string; voice: string; at: string; lines: Record<string, string> }
 export interface RepOrgsPayload { version: string; updated?: string; scales: { key: string; label: string; ranks: { name: string; points: number }[] }[]; orgs: { name: string; scale: string }[] }
@@ -199,8 +198,6 @@ export const Api = {
     sendJson<{ published: boolean; timer: SharedTimer }>('/aterre-timers/v1/timers', b, headers),
   removeSharedTimer: (id: string, headers: Record<string, string>) =>
     deleteJson<{ deleted: boolean }>(`/aterre-timers/v1/timers/${encodeURIComponent(id)}`, headers),
-  secondScreenLink: (headers: Record<string, string>) => getJson<SecondScreenLink>('/aterre-2nd/v1/link', undefined, headers),
-  secondScreenPush: (snap: unknown, headers: Record<string, string>) => sendJson<{ ok: boolean }>('/aterre-2nd/v1/push', snap, headers),
   repOrgs: () => cached<RepOrgsPayload>('rep_orgs', 3600_000, () => getJson<RepOrgsPayload>('/aterre-rep/v1/orgs')),
   tradeMeta: () => cached<TradeMeta>('trade_meta', 3600_000, () => getJson<TradeMeta>('/aterre/v1/trade/meta')),
   tradeSearch: (p: Record<string, string | number | undefined>) => getJson<{ routes: TradeRoute[]; fetched_at: string; count: number }>('/aterre/v1/trade/search', p),

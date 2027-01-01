@@ -4,7 +4,7 @@ import {
   CloseBehavior, KEYS_DEFAULT, MobiKeysSettings, MOBI_DEFAULT, ShortcutSettings, getCloseBehavior, loadKeys, loadMobiKeys, saveKeys, saveMobiKeys, setCloseBehavior, shortcutDefs,
 } from './prefs';
 import { loadOfferedModules, hiddenModules, setHiddenModules } from './modules';
-import { AUTO_UPDATE_KEY, appVersion, autoUpdateEnabled, findUpdate, isStorePackage, showUpdateDialog } from './updater';
+import { AUTO_UPDATE_KEY, appVersion, autoUpdateEnabled, describeUpdateError, findUpdate, isStorePackage, showUpdateDialog } from './updater';
 import { emit, emitTo, listen } from '@tauri-apps/api/event';
 import { ensureCatalog, getVoicePack, listVoices, loadAlertsCfg, playBeep, setAlertsCfg, setVoicePack, speak, speakLine, stopSpeaking, suggestReadyAlerts, testVoice, AlertOp, AlertsCfg } from './alerts';
 import type { TelFieldMeta } from './telemetry';
@@ -13,7 +13,6 @@ import type { HudTheme } from './hud2/model';
 import { Api, GalleryItem } from './api';
 import { lsGet } from './util';
 import { clear, extLinkSite, h, lsSet, nav, openExternal, openModal, toast } from './util';
-import { secondScreenEnabled, secondScreenLink, setSecondScreenEnabled } from './secondscreen';
 import QRCode from 'qrcode';
 import { hubEnabled, hubPushActions, hubSetEnabled, hubStatus, hubUrl, type HubStatus } from './hub';
 import { openDeckEditor } from './deckeditor';
@@ -57,21 +56,31 @@ function generalTab(): HTMLElement {
   const auto = h('input', { type: 'checkbox', checked: autoUpdateEnabled() });
   auto.addEventListener('change', () => lsSet(AUTO_UPDATE_KEY, auto.checked));
   const autoRow = h('label', { class: 'check' }, auto, ' Vérifier automatiquement les mises à jour au lancement');
-  wrap.append(h('h4', {}, 'Application'), h('p', { class: 'small' }, 'Version installée : ', ver),
-    h('div', { class: 'toolbar' }, h('button', { class: 'btn small primary', type: 'button', onclick: async () => {
-      upMsg.className = 'small muted'; upMsg.textContent = 'Recherche en cours…';
-      try {
-        const u = await findUpdate();
-        if (u) { upMsg.textContent = `Version ${u.version} disponible.`; showUpdateDialog(u); }
-        else upMsg.textContent = 'Tu as la dernière version.';
-      } catch (e) { upMsg.className = 'small error'; upMsg.textContent = `Vérification impossible : ${String(e)}`; }
-    } }, 'Rechercher une mise à jour')),
-    upMsg,
-    autoRow);
+  const updBtn = h('button', { class: 'btn small primary', type: 'button', onclick: async () => {
+    upMsg.className = 'small muted'; upMsg.textContent = 'Recherche en cours…';
+    if (await isStorePackage()) {
+      upMsg.className = 'small muted';
+      upMsg.textContent = 'Version Microsoft Store : le Store met l’application à jour tout seul — ouvre la page Mises à jour ci-dessous pour forcer la vérification.';
+      void openExternal('ms-windows-store://downloadsandupdates');
+      return;
+    }
+    try {
+      const u = await findUpdate();
+      if (u) { upMsg.textContent = `Version ${u.version} disponible.`; showUpdateDialog(u); }
+      else upMsg.textContent = 'Tu as la dernière version.';
+    } catch (e) { upMsg.className = 'small error'; upMsg.textContent = describeUpdateError(e); }
+  } }, 'Rechercher une mise à jour');
   // Version Store : les mises à jour sont gérées par le Microsoft Store, l'option n'a plus de sens.
   void isStorePackage().then((store) => {
-    if (store) autoRow.replaceWith(h('p', { class: 'small muted' }, 'Mises à jour gérées automatiquement par le Microsoft Store.'));
+    if (store) {
+      autoRow.replaceWith(h('p', { class: 'small muted' }, 'Mises à jour gérées automatiquement par le Microsoft Store.'));
+      updBtn.textContent = 'Ouvrir le Microsoft Store (Mises à jour)';
+    }
   });
+  wrap.append(h('h4', {}, 'Application'), h('p', { class: 'small' }, 'Version installée : ', ver),
+    h('div', { class: 'toolbar' }, updBtn),
+    upMsg,
+    autoRow);
 
   wrap.append(h('h4', {}, 'Quand je ferme la fenêtre'));
 
@@ -115,55 +124,6 @@ function generalTab(): HTMLElement {
     bakStatus,
   );
 
-  /* ----- Second écran (téléphone) ----- */
-  const ssStatus = h('p', { class: 'small muted' });
-  const ssLinkRow = h('div', { class: 'toolbar' });
-  const ssQr = h('div', { style: 'display:none; margin-top:8px' }, h('p', { class: 'muted small' }, '📱 Scanne ce QR code avec ton téléphone (appareil photo) pour appairer ta page second écran :'));
-  const showQr = (url: string) => {
-    void QRCode.toDataURL(url, { margin: 1, width: 220, color: { dark: '#0e1216', light: '#ffffff' } })
-      .then((img) => {
-        ssQr.style.display = '';
-        const old = ssQr.querySelector('img');
-        if (old) old.remove();
-        ssQr.append(h('img', { src: img, alt: 'QR code second écran', style: 'border-radius:8px; padding:6px; background:#fff' }));
-      });
-  };
-  const paintSecondScreen = () => {
-    ssLinkRow.textContent = '';
-    ssQr.style.display = 'none';
-    if (secondScreenEnabled()) {
-      ssStatus.textContent = 'Push actif : ta route en cours et My Runs partent vers le site dès qu’elles changent (plugin ATERRE – Second Écran).';
-      void secondScreenLink().then((l) => {
-        showQr(l.url);
-        const code = h('code', { style: 'flex:1; word-break:break-all; font-size:11px' }, l.url);
-        const copy = h('button', { class: 'btn small', type: 'button', title: 'En secours : colle le lien sur le téléphone' }, '📋 Lien (secours)');
-        copy.addEventListener('click', () => { void navigator.clipboard?.writeText(l.url); copy.textContent = '✔ Copié !'; window.setTimeout(() => { copy.textContent = '📋 Lien (secours)'; }, 1500); });
-        const open = h('button', { class: 'btn small', type: 'button' }, 'Ouvrir');
-        open.addEventListener('click', () => { void openExternal(l.url); });
-        ssLinkRow.append(code, copy, open);
-      }).catch((e) => { ssStatus.textContent = `Lien indisponible : ${e instanceof Error ? e.message : String(e)}`; });
-      const off = h('button', { class: 'btn small danger', type: 'button', onclick: () => { setSecondScreenEnabled(false); paintSecondScreen(); } }, 'Désactiver le push');
-      ssLinkRow.append(off);
-    } else {
-      ssStatus.textContent = 'Affiche ta route en cours et tes profits sur ton téléphone, sur une page du site ATERRE (plugin Second Écran requis côté site).';
-      const on = h('button', { class: 'btn small primary', type: 'button' }, '📱 Appairer mon téléphone (QR code)');
-      on.addEventListener('click', () => {
-        void secondScreenLink().then((l) => {
-          setSecondScreenEnabled(true);
-          paintSecondScreen();
-          toast('Second écran activé : scanne le QR code avec ton téléphone.');
-          void l;
-        }).catch((e) => { ssStatus.textContent = `Activation impossible : ${e instanceof Error ? e.message : String(e)}`; });
-      });
-      ssLinkRow.append(on);
-    }
-  };
-  paintSecondScreen();
-  wrap.append(
-    h('h4', {}, 'Second écran (téléphone)'),
-    ssLinkRow, ssQr, ssStatus,
-    h('p', { class: 'muted small' }, 'Le QR code ouvre ta page sur le téléphone (valable pour toujours, re-scannable quand tu veux) ; le lien copié reste disponible en secours. Route étape par étape, actions à faire, timers de l’org et profits — rafraîchis en continu. Les données ne sont visibles qu’avec ton lien personnel.'),
-  );
   const opts: [CloseBehavior, string, string][] = [
     ['ask', 'Me demander à chaque fois', ''],
     ['tray', 'Réduire dans la zone de notification', 'L’app reste active en arrière-plan (timers, alertes, HUD) avec une icône près de l’horloge.'],
@@ -706,8 +666,10 @@ function hudTab(): HTMLElement {
     hubOut.append(h('p', { class: 'ok-text small' }, `Hub actif sur le réseau local — code d'appairage : `, h('b', { style: 'font-size:18px;letter-spacing:.2em' }, st.code)));
     if (url) {
       hubOut.append(h('p', { class: 'small' }, 'Sur ton mobile (même Wi-Fi) : ', h('b', {}, url)));
-      void QRCode.toDataURL(url, { width: 180, margin: 1 }).then((img) => {
-        hubOut.append(h('img', { src: img, alt: 'QR code hub mobile', style: 'border-radius:8px;padding:6px;background:#fff' }));
+      // Le QR code embarque le code d'appairage : un scan suffit, aucune saisie.
+      void QRCode.toDataURL(`${url}?code=${st.code}`, { width: 180, margin: 1 }).then((img) => {
+        hubOut.append(h('img', { src: img, alt: 'QR code hub mobile (code d’appairage inclus)', style: 'border-radius:8px;padding:6px;background:#fff' }));
+        hubOut.append(h('p', { class: 'muted small' }, 'Le QR code appaire directement (code inclus). L’adresse ci-dessus reste la voie manuelle avec saisie du code.'));
       }).catch(() => undefined);
     } else {
       hubOut.append(h('p', { class: 'error small' }, 'IP locale introuvable : vérifie ta connexion réseau.'));

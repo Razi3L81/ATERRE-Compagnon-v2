@@ -15,9 +15,24 @@ export async function isStorePackage(): Promise<boolean> {
   return storeCache;
 }
 
-/** Cherche une version plus récente (signature vérifiée avec la clé publique intégrée à l'application). */
+/** Cherche une version plus récente (signature vérifiée avec la clé publique intégrée à l’application). */
 export async function findUpdate(): Promise<Update | null> {
   return await check();
+}
+
+/** Traduit les erreurs du plugin updater en phrases utiles (sinon : « Could not fetch a valid release JSON… »). */
+export function describeUpdateError(e: unknown): string {
+  const raw = String(e);
+  if (/release json|fetch|network|timed out|connect|dns/i.test(raw)) {
+    return 'Serveur de mises à jour injoignable (ou aucune version publiée pour l’instant). Vérifie ta connexion ; en build local tu es déjà sur la version de développement.';
+  }
+  if (/signature|verify|key/i.test(raw)) {
+    return 'Mise à jour rejetée : signature du serveur invalide ou clé obsolète.';
+  }
+  if (/404|not found/i.test(raw)) {
+    return 'Aucune version publiée sur le serveur de mises à jour.';
+  }
+  return `Vérification impossible : ${raw}`;
 }
 
 /** Fenêtre « Mise à jour disponible » : télécharge, installe puis relance. */

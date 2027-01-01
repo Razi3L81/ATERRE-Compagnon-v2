@@ -25,6 +25,9 @@ static TOKENS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 /// Layout du dashboard poussé par le front du PC (miroir du localStorage) ; le mobile peut
 /// aussi le modifier (POST /layout) et la modification est renvoyée au front (event hub-layout).
 static LAYOUT: OnceLock<Mutex<Option<serde_json::Value>>> = OnceLock::new();
+
+/// Données métier poussées par le PC : trajet en cours + stats de courses (ex-module « Second écran »).
+static APPDATA: OnceLock<Mutex<Option<serde_json::Value>>> = OnceLock::new();
 /// Journal des dernières actions reçues du mobile (diagnostic Réglages) : « HH:MM:SS action → résultat ».
 static ACTION_LOG: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 /// Cache de la page HTML (générée une fois).
@@ -35,6 +38,10 @@ fn tokens() -> &'static Mutex<Vec<String>> {
 
 fn layout_store() -> &'static Mutex<Option<serde_json::Value>> {
     LAYOUT.get_or_init(|| Mutex::new(None))
+}
+
+fn appdata_store() -> &'static Mutex<Option<serde_json::Value>> {
+    APPDATA.get_or_init(|| Mutex::new(None))
 }
 
 fn action_log() -> &'static Mutex<Vec<String>> {
@@ -241,6 +248,10 @@ fn respond_to(app: Option<&tauri::AppHandle>, method: &str, path: &str, _query_t
         "/layout" if method == "GET" => {
             let stored = layout_store().lock().ok().and_then(|l| l.clone());
             Some(json(serde_json::json!({ "layout": stored })))
+        }
+        "/appdata" if method == "GET" => {
+            let stored = appdata_store().lock().ok().and_then(|d| d.clone());
+            Some(json(serde_json::json!({ "data": stored })))
         }
         "/layout" if method == "POST" => {
             #[derive(serde::Deserialize)]
@@ -465,5 +476,13 @@ pub fn hub_set_enabled(enabled: bool) -> HubStatus {
 pub fn hub_layout_push(layout: serde_json::Value) {
     if let Ok(mut st) = layout_store().lock() {
         *st = Some(layout);
+    }
+}
+
+/// Le front du PC pousse les données métier (trajet + courses) — ex-Second écran, vers le cockpit mobile.
+#[tauri::command]
+pub fn hub_data_push(data: serde_json::Value) {
+    if let Ok(mut st) = appdata_store().lock() {
+        *st = Some(data);
     }
 }

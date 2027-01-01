@@ -21,8 +21,8 @@ import { renderScMiner } from './views/scminer';
 import { renderReputation } from './views/reputation';
 import { autoConnect, startTelemetryPolling } from './telemetry';
 import { startAlerts, ensureVoicePackFromSite } from './alerts';
-import { hubEnabled, hubPushActions, hubSyncLayout } from './hub';
-import { startSecondScreen } from './secondscreen';
+import { hubEnabled, hubPushActions, hubSyncLayout, startAppDataSync } from './hub';
+
 import { renderFrame } from './views/frame';
 import { cachedModules, loadVisibleModules } from './modules';
 import { AppModule } from './api';
@@ -196,7 +196,7 @@ async function startMain() {
     void hubPushActions().catch(() => undefined);
   }
   hubSyncLayout();
-  startSecondScreen();
+  startAppDataSync();
   void autoConnect();
 
   // Raccourcis choisis par l'utilisateur

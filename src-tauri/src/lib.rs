@@ -789,6 +789,7 @@ pub fn run() {
             mobile_server::hub_status,
             mobile_server::hub_set_enabled,
             mobile_server::hub_layout_push,
+            mobile_server::hub_data_push,
             mobile_binds::hub_set_actions,
             screenshots::latest_screenshot,
             save_wp_token,

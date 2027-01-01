@@ -33,18 +33,30 @@ FIELDS = [
   { id: 'speed', label: 'Speed', long_label: 'Vitesse', kind: 'scalar', unit: 'm/s' },
   { id: 'ann_shld', label: 'ANN SHLD', long_label: 'Alerte boucliers', kind: 'bool' },
 ];
+APPDATA = {
+  route: {
+    commodity: 'Laranite', profit: 128400, roi: 34, idx: 1, arrived: true, done: false,
+    stops: [
+      { name: 'Area18 — Administration', alt: ['Terminal 1'], actions: ['Acheter 120 SCU', 'Charger la soute'] },
+      { name: 'Everus Harbor', alt: ['Terminal', 'Bay 12'], actions: ['Vendre tout'] },
+      { name: 'Port Olisario', alt: ['Hangar'], actions: ['Retour à vide'] },
+    ],
+  },
+  runs: { today: 2, week: 11, count: 43 },
+};
 // court-circuite le SSE et l'appairage réseau
 startSse = function() { lastSnapshot = DEMO; render(DEMO); return; };
 loadLayout = async function() { LAYOUT = null; };
 loadGameActions = function() {};
 loadFields = function() {};
+loadAppData = function() {};
 paired = true;
 $('conn').style.display = 'none'; $('dash').style.display = 'block'; $('tabs').style.display = 'flex';
 render(DEMO); paintPages(); renderWidgets();
 const VIEW = '${process.argv[2] || 'vol'}';
 if (VIEW !== 'pair' && VIEW !== 'edit') {
   const names = (LAYOUT || DEFAULT_LAYOUT).pages.map(p => p.name.toLowerCase());
-  const want = { vol: 'vol', pwr: 'puissance', armes: 'armes' }[VIEW];
+  const want = { vol: 'vol', pwr: 'puissance', armes: 'armes', trajet: 'trajet' }[VIEW];
   const i = names.indexOf(want);
   if (i > 0) { curPage = i; paintPages(); renderWidgets(); }
 }
