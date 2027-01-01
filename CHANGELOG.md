@@ -1,5 +1,35 @@
 # CHANGELOG — ATERRE Compagnon
 
+## 2.0.7 (2027-01-01)
+
+### 🆕 Hub mobile « ATERRE Cockpit »
+- Ton téléphone/tablette devient un tableau de bord déporté : le compagnon fait tourner un petit serveur local, le mobile se connecte en Wi-Fi et reçoit la télémétrie en direct.
+- **Appairage par QR code** (le code d'appairage est embarqué dans le QR) ; le lien manuel reste en secours.
+- Pages **VOL** (boucliers, jauges, vitesse, graphes, boutons cockpit), **TRAJET**, **PUISSANCE** (pips + lampes), **ARMES**.
+- Design type cockpit **Citizen Telemetry**, habillé aux couleurs ATERRE (rouge), cadres chanfreinés, anneau de boucliers fidèle au schéma du jeu.
+- Actions envoyées **via le SDK de télémétrie** (aucune touche clavier nécessaire) : train, lumières, portes, verrouillage, « Prêt au vol » en 2 temps, etc.
+
+### ☑ Page TRAJET sur le mobile
+- La route de trading posée sur le PC (marchandise, profit, ROI, arrêts, actions à faire) s'affiche en direct sur le téléphone, avec l'avancement étape par étape et tes stats de courses (jour / semaine / total).
+- Le module **« Second écran » (page du site WordPress) est retiré** — son contenu vit maintenant dans le hub mobile.
+
+### ✏️ Éditeur du tableau de bord (PC)
+- Reprise complète : les tuiles se rangent **en séquence** (fini les chevauchements et coordonnées volantes), Ranger fiable, tuiles vides de calage réglables en largeur/hauteur.
+- L'aperçu PC est porté au **skin ATERRE** (anneau de boucliers géométrie exacte, interrupteur à slide chanfreiné) et déclenche **réellement** les actions pour tester au clic.
+- Le widget **Trajet** est disponible dans la palette (PC et mobile), avec la page TRAJET dans le layout par défaut.
+- Recherche de champs et d'actions, libellés personnalisés, cache des listes réinitialisé à l'ouverture.
+
+### 🔄 Mises à jour
+- Messages d'erreur clairs quand le serveur de MAJ est injoignable (plus d'erreur brute).
+- **Version Microsoft Store : l'app ne consulte plus jamais le serveur GitLab** — le bouton de Réglages ouvre la page Mises à jour du Store. Les builds GitLab conservent leur canal.
+- Retrait de l'action « Auto-land » du widget cockpit (le jeu la refuse).
+
+### 🛠 Divers
+- Correction du rendu des boutons 3 colonnes (mobile et PC) et des pips segmentés.
+- Diagnostic des actions du hub dans les Réglages, statut du hub fiable (seul « ok » du jeu compte).
+- Pack de voix auto-installé depuis le site, diagnostic manette/joystick, couverture des fenêtres de région HUD, capture clavier des touches mobiglas.
+- Packaging MSIX : la version du paquet suit exactement le manifeste.
+
 ## 2.0.6 (2026-12-29)
 
 ### 🎙 Voix & alertes
