@@ -2,7 +2,7 @@
 
 > **Avertissement officiel :** parce que Madochi me l'a demandé, voici une belle roadmap
 > sur laquelle je ne sais pas quoi mettre.
-> Cette phrase est à 20 % de blague et à 80 % de vérité : personne ne sait vraiment
+> Ici, que du sérieux, rien que du sérieux... Enfin... Pas loin : personne ne sait vraiment
 > ce qui arrivera dans un projet du dimanche soir… enfin, du mardi soir, là où j'ai écrit ça.
 > Les sections « Fait » sont solides (testées, compilées, jurées). Les sections « Prévu »
 > sont ce que j'ai envie de faire. La section « Idées » est un aveu.
