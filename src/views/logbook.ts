@@ -1,174 +1,323 @@
+/* Journal de bord — vue complète à la Citizen Telemetry : barre de stats globale,
+   sessions groupées par mois et dépliables (missions, blueprints, pertes, kills PvP,
+   achats/ventes, note, copie Discord), onglet Blueprints relié au plugin du site. */
+
 import { invoke } from '@tauri-apps/api/core';
-import { h } from '../util';
-import { CAT_LABELS, LogCat, LogEvent, LogSession, fmtBytes, parseLog, sessionDuration } from '../logbook';
+import { h, clear, lsGet, lsSet } from '../util';
+import { getJson } from '../api';
+import { openCraftFor } from './craft';
+import {
+  RunEntry, LogbookSession, Mission, joinRestarts, logbookTotals, monthGroups,
+  durationText, amountText, shipName, placeName, missionMark, sessionText, sessionPlainText, worthTelling,
+} from '../logbook';
 
 interface Install { channel: string; path: string }
-interface LogInfo { kind: string; path: string; size: number; modified: number | null }
+
+const NOTE_KEY = (start: string) => `aterre_logbook_note_${start}`;
 
 let installs: Install[] = [];
-let channel: string | null = null; // path du canal choisi
-let events: LogEvent[] = [];
-let sessions: LogSession[] = [];
-let curSession = -1; // -1 = toutes
-let curCat: LogCat | 'all' = 'all';
-let query = '';
-let raw = false;
+let channel: string | null = null;
+let sessions: LogbookSession[] = [];
+let tab: 'journal' | 'blueprints' = 'journal';
+let open = new Set<string>(); // sessions dépliées
+let repaint: () => void = () => {}; // re-rendu global (posé par renderLogbook)
 
-const infoEl = () => h('p', { class: 'small muted' });
 const btn = (label: string, onclick: () => void, primary = false) =>
   h('button', { class: `btn small${primary ? ' primary' : ''}`, type: 'button', onclick }, label);
 
-/** Charge les dernières lignes du log choisi et re-classe tout. */
-async function load(tail: number, msg: HTMLElement, rerender: () => void) {
-  const kinds = ['game', 'user'];
-  events = [];
-  sessions = [];
-  for (const kind of kinds) {
-    try {
-      const r = await invoke<{ kind: string; data: string; size: number }>('sc_log_tail', { channelPath: channel, kind, tail });
-      const parsed = parseLog(r.data);
-      if (parsed.events.length) {
-        // user.log démarre à sa propre session 0 : on décale après game.log
-        const offset = events.filter((e) => e.cat === 'session').length ? Math.max(...events.map((e) => e.s)) + 1 : 0;
-        for (const e of parsed.events) e.s += offset;
-        events.push(...parsed.events);
-      }
-    } catch (e) {
-      msg.textContent = kind === 'game' ? `game.log : ${e}` : msg.textContent;
-    }
-  }
-  events.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
-  // recalcul des sessions après fusion + tri (les index se suivent normalement)
-  const seen = new Set<number>();
-  for (const e of events) seen.add(e.s);
-  sessions = [];
-  const reindexed = new Map<number, number>();
-  for (const s of [...seen].sort((a, b) => a - b)) reindexed.set(s, sessions.length);
-  for (const e of events) e.s = reindexed.get(e.s) ?? 0;
-  for (const e of events) {
-    while (sessions.length <= e.s) sessions.push({ start: e.t, end: e.t, events: [] });
-    const sess = sessions[e.s];
-    sess.events.push(e);
-    if (e.t) { if (!sess.start) sess.start = e.t; sess.end = e.t; }
-  }
-  curSession = sessions.length ? sessions.length - 1 : -1;
-  msg.textContent = events.length
-    ? `${events.length} événements classés sur ${sessions.length} session(s).`
-    : 'Aucun événement reconnu — regarde la vue brute et ajuste les filtres.';
-  rerender();
+const chip = (label: string, cls = '') => h('span', { class: `chip ${cls}` }, label);
+
+function stat(label: string, value: string): HTMLElement {
+  return h('div', { class: 'stat' }, h('b', {}, value), h('span', {}, label));
 }
 
-function eventRow(e: LogEvent): HTMLElement {
-  const catColor: Record<LogCat, string> = {
-    session: '#8a97a6', location: '#6ea8dc', combat: '#ef4048',
-    mission: '#fbbf24', transac: '#34d399', tech: '#c084fc',
-  };
-  return h('div', { class: 'lb-ev' },
-    h('code', { class: 'lb-t' }, e.t.slice(11) || '—'),
-    h('span', { class: 'lb-badge', style: `background:${catColor[e.cat]}22;color:${catColor[e.cat]}` }, CAT_LABELS[e.cat]),
-    h('span', { class: 'lb-txt' }, e.text));
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = h('textarea', { style: 'position:fixed;opacity:0' }, text);
+    document.body.append(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
 }
+
+/* ================================ JOURNAL ================================ */
+
+function statsBar(): HTMLElement {
+  const t = logbookTotals(sessions);
+  const bar = h('div', { class: 'stat-row lb-stats' });
+  bar.append(
+    stat('sessions', String(t.sessions)),
+    stat('heures de vol', String(t.hours)),
+    stat('missions réussies', String(t.missionsDone)),
+    stat('échouées · abandonnées', `${t.missionsFailed} · ${t.missionsAbandoned}`),
+    stat('blueprints', String(t.blueprints)),
+    stat('sauts quantum', String(t.quantum)),
+    stat('vaisseaux perdus', String(t.shipsLost)),
+    stat('kills PvP', `${t.kills} · ${t.deaths}`),
+    stat('aUEC dépensé · vendu', `${amountText(t.spent)} · ${amountText(t.sold)}`),
+  );
+  if (t.mostFlown) bar.append(stat('le plus piloté', shipName(t.mostFlown)));
+  return bar;
+}
+
+function missionRow(m: Mission): HTMLElement {
+  const cls = m.state === 'completed' ? 'ok' : m.state === 'failed' ? 'danger' : m.state === 'interrupted' || m.state === 'abandoned' ? 'warn' : '';
+  const ending = m.ending && m.ending.type !== 'Complete' ? ` · ${m.ending.reason || m.ending.type}` : '';
+  const where = m.world ? ` — ${m.world}` : '';
+  return h('div', { class: 'lb-mission' },
+    h('span', { class: `lb-mark ${cls}` }, missionMark(m)),
+    h('span', { class: 'lb-mission-title' }, m.title ?? m.contract ?? 'Mission'),
+    where ? h('span', { class: 'small muted' }, where) : '',
+    h('span', { class: `lb-state ${cls}` }, m.state),
+    ending ? h('span', { class: 'small muted' }, ending) : '',
+  );
+}
+
+function section(title: string, rows: HTMLElement[], empty = ''): HTMLElement | null {
+  if (!rows.length) {
+    if (!empty) return null;
+    return h('div', { class: 'lb-sec' }, h('h4', {}, title), h('p', { class: 'small muted' }, empty));
+  }
+  return h('div', { class: 'lb-sec' }, h('h4', {}, title), ...rows);
+}
+
+function sessionDetail(s: LogbookSession): HTMLElement {
+  const detail = h('div', { class: 'lb-detail' });
+
+  /* entête : fin + copies */
+  const endInfo = s.quit
+    ? `Fin : ${s.quit}${s.restarts > 1 ? ` · ${s.restarts} lancements` : ''}`
+    : s.closed ? 'Fin : quitté proprement' : 'Fin : crash ou fermeture du jeu';
+  const actions = h('div', { class: 'toolbar' },
+    h('span', { class: 'small muted' }, endInfo),
+    h('span', { class: 'right' }),
+    btn('Copier pour Discord', () => void copy(sessionText(s))),
+    btn('Copier en texte', () => void copy(sessionPlainText(s))),
+  );
+  detail.append(actions);
+
+  /* missions */
+  const missions = s.missions.map(missionRow);
+  const missionsSec = section(`Missions (${s.missions.length})`, missions, 'Aucune mission terminée dans cette session.');
+  if (missionsSec) detail.append(missionsSec);
+
+  /* blueprints — un clic ouvre le détail Craft (recette, qualité, minage) */
+  const bps = s.blueprints.map((b) => {
+    const row = h('div', { class: 'lb-mission', style: 'cursor:pointer', title: 'Voir la recette dans Craft' },
+      h('span', { class: 'lb-mark ok' }, '📐'),
+      h('span', { class: 'lb-mission-title' }, b.name),
+      b.at ? h('span', { class: 'small muted' }, new Date(b.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })) : '',
+      h('span', { class: 'small muted' }, 'voir la recette ↗'),
+    );
+    row.addEventListener('click', (ev) => { ev.stopPropagation(); openCraftFor(b.name); });
+    return row;
+  });
+  const bpSec = section(`Blueprints reçus (${s.blueprints.length})`, bps);
+  if (bpSec) detail.append(bpSec);
+
+  /* pertes */
+  const lost = s.lost.map((l) => h('div', { class: 'lb-mission' },
+    h('span', { class: 'lb-mark danger' }, '💥'),
+    h('span', { class: 'lb-mission-title' }, shipName(l.ship)),
+    h('span', { class: 'lb-state danger' }, (l.reason || '?').toUpperCase()),
+    l.killer ? h('span', { class: 'small muted' }, `par ${l.killer}`) : '',
+  ));
+  const lostSec = section(`Vaisseaux perdus (${s.lost.length})`, lost);
+  if (lostSec) detail.append(lostSec);
+
+  /* kills PvP */
+  const killRows = s.kills.filter((k) => k.killerGeid === s.geid || (s.character && k.killer === s.character))
+    .map((k) => {
+      const ia = !k.victimOwner || k.victimOwner === '0';
+      return h('div', { class: 'lb-mission' },
+        h('span', { class: 'lb-mark ok' }, '⚔️'),
+        h('span', { class: 'lb-mission-title' }, `${k.killer} a détruit ${shipName(k.ship) || '?'}`),
+        h('span', { class: 'small muted' }, ia ? 'IA' : 'joueur'),
+      );
+    });
+  const killSec = section('Combat — vaisseaux détruits', killRows);
+  if (killSec) detail.append(killSec);
+
+  /* achats / ventes */
+  const buys = s.purchases.map((p) => h('div', { class: 'lb-mission' },
+    h('span', { class: 'lb-mission-title' }, `${p.qty} × ${p.item}`),
+    h('span', { class: 'lb-state ok' }, `${amountText(p.price)} aUEC`),
+    h('span', { class: 'small muted' }, placeName(p.shop)),
+  ));
+  const sells = s.sales.map((v) => h('div', { class: 'lb-mission' },
+    h('span', { class: 'lb-mission-title' }, `${v.qty} × ${v.item} vendus`),
+    h('span', { class: 'lb-state ok' }, `+${amountText(v.amount)} aUEC`),
+    h('span', { class: 'small muted' }, placeName(v.shop)),
+  ));
+  const spent = s.purchases.reduce((sum, p) => sum + p.price * p.qty, 0);
+  const sold = s.sales.reduce((sum, v) => sum + v.amount, 0);
+  const tradeSec = section(`Achats · ventes (${amountText(spent)} · ${amountText(sold)} aUEC)`, [...buys, ...sells]);
+  if (tradeSec) detail.append(tradeSec);
+
+  /* note */
+  const note = h('textarea', { class: 'lb-note', placeholder: 'Une note sur cette session…' }) as HTMLTextAreaElement;
+  note.value = lsGet(NOTE_KEY(s.start), '');
+  const saved = h('span', { class: 'small muted' }, '');
+  note.addEventListener('input', () => { saved.textContent = ''; });
+  const saveBtn = btn('Enregistrer la note', () => {
+    lsSet(NOTE_KEY(s.start), note.value);
+    saved.textContent = 'Note enregistrée ✓';
+  });
+  detail.append(section('Note', [note, h('div', { class: 'toolbar' }, saveBtn, saved)]!)!);
+
+  return detail;
+}
+
+function sessionCard(s: LogbookSession): HTMLElement {
+  const key = s.start;
+  const isOpen = open.has(key);
+  const card = h('div', { class: `lb-card${isOpen ? ' open' : ''}` });
+  const head = h('button', { class: 'lb-head', type: 'button' });
+  const d = new Date(s.start);
+  const date = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+  const done = s.missions.filter((m) => m.state === 'completed').length;
+  const bad = s.missions.filter((m) => m.state === 'failed' || m.state === 'abandoned').length;
+  const interrupted = s.missions.filter((m) => m.state === 'interrupted').length;
+  const spent = s.purchases.reduce((sum, p) => sum + p.price * p.qty, 0);
+  const sold = s.sales.reduce((sum, v) => sum + v.amount, 0);
+
+  head.append(
+    h('span', { class: 'lb-stripe' }),
+    h('span', { class: 'lb-date' }, `${date} ${time}`),
+    h('span', { class: 'lb-dur' }, durationText(s.start, s.end)),
+    h('span', { class: 'lb-ships' }, s.ships.slice(0, 3).map(shipName).join(' · ') || '—'),
+    h('span', { class: 'chips lb-badges' },
+      done ? chip(`✔ ${done}`, 'ok') : '',
+      bad ? chip(`✘ ${bad}`, 'danger') : '',
+      interrupted ? chip(`⏸ ${interrupted}`, 'warn') : '',
+      s.blueprints.length ? chip(`📐 ${s.blueprints.length}`) : '',
+      s.quantum ? chip(`QT ${s.quantum}`) : '',
+      s.lost.length ? chip(`LOST ${s.lost.length}`, 'danger') : '',
+      s.kills.length ? chip(`⚔ ${s.kills.length}`) : '',
+      spent || sold ? chip(`⚙ ${amountText(spent)} · ${amountText(sold)}`) : '',
+    ),
+    h('span', { class: 'lb-branch' }, `${s.branch}${s.version ? ` ${s.version}` : ''}`),
+    h('span', { class: 'lb-arrow' }, isOpen ? '▾' : '▸'),
+  );
+  head.addEventListener('click', () => {
+    if (open.has(key)) open.delete(key);
+    else open.add(key);
+    repaint();
+  });
+
+  card.append(head);
+  if (isOpen) card.append(sessionDetail(s));
+  return card;
+}
+
+function journalView(body: HTMLElement) {
+  clear(body);
+  if (!sessions.length) {
+    body.append(h('p', { class: 'muted' }, 'Aucune session trouvée — lance le jeu ou vérifie le canal choisi.'));
+    return;
+  }
+  body.append(statsBar());
+  for (const month of monthGroups(sessions)) {
+    body.append(h('h3', { class: 'lb-month' }, month.label));
+    for (const s of month.sessions) body.append(sessionCard(s));
+  }
+}
+
+/* ============================== BLUEPRINTS ============================== */
+
+function blueprintTab(body: HTMLElement, msg: HTMLElement) {
+  clear(body);
+
+  // Les blueprints du catalogue sont désormais fournis par le module « Craft » dédié.
+  const received = new Map<string, { name: string; at: string }>();
+  for (const s of sessions) for (const b of s.blueprints) received.set(`${b.name}@${b.at}`, b);
+  const list = [...received.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+
+  body.append(h('h3', {}, `Blueprints reçus en jeu (${list.length})`));
+  if (!list.length) {
+    body.append(h('p', { class: 'small muted' }, 'Aucun blueprint reçu dans les logs du canal choisi. Le catalogue complet est dans le module Craft.'));
+  } else {
+    const wrap = h('div', { class: 'lb-bp-list' });
+    for (const b of list) {
+      const row = h('div', { class: 'lb-mission', style: 'cursor:pointer', title: 'Voir la recette dans Craft' },
+        h('span', { class: 'lb-mark ok' }, '📐'),
+        h('span', { class: 'lb-mission-title' }, b.name),
+        h('span', { class: 'small muted' }, new Date(b.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })),
+        h('span', { class: 'small muted' }, 'voir la recette ↗'),
+      );
+      row.addEventListener('click', () => openCraftFor(b.name));
+      wrap.append(row);
+    }
+    body.append(wrap);
+  }
+  void msg;
+}
+
+/* ================================ VUE ================================ */
 
 export async function renderLogbook(container: HTMLElement) {
   container.replaceChildren();
-  const head = h('div', { class: 'toolbar' });
-  const msg = infoEl();
-  const body = h('div', { class: 'lb-body' });
 
   if (!installs.length) {
     try { installs = await invoke<Install[]>('game_installs'); } catch { installs = []; }
   }
   if (!channel && installs.length) channel = installs[0].path;
 
-  const rerender = () => {
-    body.replaceChildren();
-    if (!events.length) { body.append(h('p', { class: 'muted' }, 'Charge un journal pour voir ton historique.')); return; }
+  const head = h('div', { class: 'toolbar' });
+  const msg = h('p', { class: 'small muted' }, '');
+  const tabs = h('div', { class: 'toolbar' });
+  const body = h('div', { class: 'lb-body' });
 
-    /* Filtres : session + catégorie + recherche */
-    const counts = new Map<LogCat | 'all', number>();
-    const inSession = (e: LogEvent) => curSession < 0 || e.s === curSession;
-    for (const e of events) {
-      if (!inSession(e)) continue;
-      counts.set('all', (counts.get('all') ?? 0) + 1);
-      counts.set(e.cat, (counts.get(e.cat) ?? 0) + 1);
-    }
-    const chips = h('div', { class: 'toolbar lb-chips' });
-    const mkChip = (id: LogCat | 'all') => {
-      const n = counts.get(id) ?? 0;
-      const b = h('button', { class: `btn small${curCat === id ? ' primary' : ''}`, type: 'button' }, `${id === 'all' ? 'Tout' : CAT_LABELS[id]} (${n})`);
-      b.addEventListener('click', () => { curCat = id; rerender(); });
-      return b;
-    };
-    chips.append(mkChip('all'), ...(['session', 'location', 'combat', 'mission', 'transac', 'tech'] as LogCat[]).map(mkChip));
-
-    const sel = h('select', { class: 'lb-sel' }) as HTMLSelectElement;
-    sessions.forEach((s, i) => {
-      sel.append(h('option', { value: String(i) }, i === -1 ? '' :
-        `Session ${i + 1} — ${s.start.slice(0, 16)} (${sessionDuration(s.start, s.end)})`));
-    });
-    sel.value = String(curSession);
-    sel.addEventListener('change', () => { curSession = Number(sel.value); rerender(); });
-    const allSel = h('button', { class: `btn small${curSession < 0 ? ' primary' : ''}`, type: 'button' }, 'Toutes');
-    allSel.addEventListener('click', () => { curSession = -1; rerender(); });
-
-    const search = h('input', { type: 'search', placeholder: 'Rechercher dans le journal…', value: query }) as HTMLInputElement;
-    search.addEventListener('input', () => { query = search.value; paintList(); });
-
-    const rawBtn = btn(raw ? 'Vue classée' : 'Vue brute', () => { raw = !raw; rerender(); });
-
-    body.append(h('div', { class: 'toolbar' }, sel, allSel, chips, search, rawBtn));
-    const list = h('div', { class: 'lb-list' });
-    body.append(list);
-    paintList();
-
-    function paintList() {
-      list.replaceChildren();
-      let shown = 0;
-      const LIMIT = 800;
-      if (raw) {
-        for (const e of events) {
-          if (!inSession(e)) continue;
-          if (query && !e.text.toLowerCase().includes(query.toLowerCase())) continue;
-          if (curCat !== 'all' && e.cat !== curCat) continue;
-          list.append(eventRow(e));
-          if (++shown >= LIMIT) break;
-        }
-      } else {
-        for (let i = events.length - 1; i >= 0 && shown < LIMIT; i--) {
-          const e = events[i];
-          if (!inSession(e)) continue;
-          if (curCat !== 'all' && e.cat !== curCat) continue;
-          if (query && !e.text.toLowerCase().includes(query.toLowerCase())) continue;
-          list.prepend(eventRow(e));
-          shown++;
-        }
-      }
-      if (!shown) list.append(h('p', { class: 'muted' }, 'Aucun événement pour ce filtre.'));
-      else if (shown >= LIMIT) list.append(h('p', { class: 'small muted' }, `Affichage limité aux ${LIMIT} dernières lignes — affine les filtres ou utilise la recherche.`));
-    }
+  const paint = () => {
+    if (tab === 'journal') journalView(body);
+    else blueprintTab(body, msg);
+    for (const b of tabs.querySelectorAll('button')) b.classList.toggle('primary', b.textContent?.toLowerCase().startsWith(tab === 'journal' ? 'journal' : 'blueprints'));
   };
+  repaint = paint;
 
-  /* Sélecteur de canal + chargement */
-  if (!installs.length) {
-    head.append(h('p', { class: 'muted' }, 'Aucun canal Star Citizen détecté. Configure le dossier du jeu dans « Traduction & Cache ».'));
-    container.append(head, msg);
-    return;
-  }
   const chanSel = h('select', { class: 'lb-sel' }) as HTMLSelectElement;
   for (const i of installs) chanSel.append(h('option', { value: i.path }, `${i.channel} — ${i.path}`));
   if (channel) chanSel.value = channel;
-  chanSel.addEventListener('change', () => { channel = chanSel.value; void load(8 * 1024 * 1024, msg, rerender); });
+  chanSel.addEventListener('change', () => { channel = chanSel.value; void load(); });
 
-  const loadBtn = btn('Charger (dernier 8 Mo)', () => void load(8 * 1024 * 1024, msg, rerender), true);
-  const loadBtnBig = btn('Charger 32 Mo', () => void load(32 * 1024 * 1024, msg, rerender));
+  const reload = btn('Actualiser', () => void load(), true);
+  const tabJournal = btn('Journal', () => { tab = 'journal'; paint(); });
+  const tabBp = btn('Blueprints', () => { tab = 'blueprints'; paint(); });
+  tabs.append(tabJournal, tabBp);
 
-  head.append(chanSel, loadBtn, loadBtnBig);
+  head.append(chanSel, reload);
+
   container.append(
     h('h2', {}, 'Journal de bord'),
-    h('p', { class: 'small muted' }, 'Lecture de game.log et user.log du canal choisi : sessions, déplacements, combat, missions, transactions — classement automatique, tout reste sur ton PC.'),
-    head, msg, body,
+    h('p', { class: 'small muted' },
+      'Sessions, vaisseaux pilotés, missions, blueprints, pertes, kills PvP et aUEC — reconstruits depuis game.log du canal choisi (avec les sauvegardes logbackups). Tout reste sur ton PC.'),
+    head, msg, tabs, body,
   );
 
-  // Chargement initial automatique sur le dernier canal utilisé
-  if (channel) void load(8 * 1024 * 1024, msg, rerender);
+  async function load() {
+    if (!channel) {
+      msg.textContent = 'Aucun canal Star Citizen détecté — configure le dossier du jeu dans les réglages.';
+      return;
+    }
+    msg.textContent = 'Lecture des logs…';
+    try {
+      const r = await invoke<{ entries: RunEntry[]; files: { name: string; lines: number }[]; runs: number }>('sc_logbook', { channelPath: channel });
+      sessions = joinRestarts(r.entries);
+      const told = sessions.filter(worthTelling).length;
+      msg.textContent = `${r.runs} exécution(s) lue(s) sur ${r.files.length} fichier(s) → ${sessions.length} session(s) (${told} racontables).`;
+      paint();
+    } catch (e) {
+      sessions = [];
+      msg.textContent = `Erreur : ${e instanceof Error ? e.message : String(e)}`;
+      paint();
+    }
+  }
+
+  if (channel) void load();
+  else paint();
 }

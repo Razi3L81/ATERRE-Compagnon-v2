@@ -24,7 +24,7 @@ tracing = "0.1"
 
 [package]
 name = "aterre-compagnon"
-version = "2.0.7"
+version = "2.0.8"
 description = "ATERRE Compagnon – outils Star Citizen"
 edition = "2021"
 
@@ -52,6 +52,7 @@ base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 serde = { workspace = true }
 serde_json = "1"
+regex-lite = "0.1"
 sc-telemetry-client = { path = "vendor/crates/sc-telemetry-client" }
 sc-telemetry-proto = { workspace = true }
 sc-field-catalog = { path = "vendor/crates/sc-field-catalog" }

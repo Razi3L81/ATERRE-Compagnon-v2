@@ -277,20 +277,67 @@ input[type='range'] { padding: 0; }
 .rep-edit summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 .rep-note { line-height: 1.4; }
 
-/* ---------- Journal de bord (game.log / user.log) ---------- */
+/* ---------- Journal de bord (sessions à la Citizen Telemetry, skin ATERRE) ---------- */
 .lb-sel { min-width: 220px; }
-.lb-chips { flex-wrap: wrap; }
-.lb-list {
-  display: flex; flex-direction: column; gap: 2px;
-  background: var(--panel, #12161e); border: 1px solid rgba(128, 140, 155, .25);
-  border-radius: 8px; padding: 8px; max-height: 60vh; overflow-y: auto;
-  font-size: 12.5px;
+.lb-stats { flex-wrap: wrap; }
+.lb-stats .stat { min-width: 96px; }
+.lb-stats .stat b { color: var(--red2); }
+.lb-month { margin: 18px 0 8px; color: var(--red2); letter-spacing: .08em; }
+.lb-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  margin-bottom: 8px; overflow: hidden;
 }
-.lb-ev { display: flex; gap: 8px; align-items: baseline; padding: 2px 4px; border-radius: 4px; }
-.lb-ev:hover { background: rgba(128, 140, 155, .08); }
-.lb-t { color: #8a97a6; flex: 0 0 auto; font-size: 11.5px; }
-.lb-badge {
-  flex: 0 0 auto; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  padding: 1px 6px; border-radius: 999px;
+.lb-card.open { border-color: rgba(239, 64, 72, .55); }
+.lb-head {
+  display: flex; gap: 10px; align-items: center; width: 100%; text-align: left;
+  background: none; border: 0; color: var(--text); padding: 8px 12px; cursor: pointer; font: inherit;
 }
-.lb-txt { word-break: break-word; min-width: 0; }
+.lb-head:hover { background: rgba(239, 64, 72, .08); }
+.lb-stripe { flex: 0 0 4px; align-self: stretch; margin-left: -12px; margin-right: 8px; background: var(--red2); border-radius: 0 2px 2px 0; }
+.lb-date { font-weight: 700; min-width: 118px; }
+.lb-dur { color: var(--muted); min-width: 74px; }
+.lb-ships { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.lb-badges { margin: 0; }
+.lb-branch {
+  flex: 0 0 auto; font-size: .7rem; font-weight: 700; letter-spacing: .05em;
+  border: 1px solid rgba(239, 64, 72, .5); color: var(--red2); border-radius: 999px; padding: 1px 8px;
+}
+.lb-arrow { color: var(--muted); }
+.lb-detail { border-top: 1px solid var(--border); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.lb-sec h4 { margin-bottom: 4px; color: var(--muted); }
+.lb-mission { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; font-size: .92rem; }
+.lb-mission-title { min-width: 0; }
+.lb-mark { flex: 0 0 auto; }
+.lb-mark.ok { color: var(--ok); }
+.lb-mark.danger { color: #fca5a5; }
+.lb-state {
+  flex: 0 0 auto; font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 7px;
+}
+.lb-state.ok { color: var(--ok); border-color: rgba(52, 211, 153, .5); }
+.lb-state.danger { color: #fca5a5; border-color: rgba(248, 113, 113, .6); }
+.lb-state.warn { color: var(--warn); border-color: rgba(251, 191, 36, .55); }
+.lb-note { width: 100%; min-height: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font: inherit; resize: vertical; }
+.lb-bp-list { display: flex; flex-direction: column; gap: 2px; }
+
+/* Catalogue & recettes de l'onglet Blueprints */
+.lb-bp-tools { margin: 6px 0; }
+.lb-bp-tools .lb-sel { min-width: 200px; }
+.lb-bp-catalog h4 { margin: 10px 0 4px; color: var(--muted); text-transform: capitalize; }
+.lb-bp-row { cursor: pointer; border-radius: 6px; padding: 2px 6px; }
+.lb-bp-row:hover { background: rgba(239, 64, 72, .06); }
+.lb-bp-row.open { background: rgba(239, 64, 72, .08); }
+.lb-tier { flex: 0 0 auto; font-size: .66rem; font-weight: 700; color: var(--red2); border: 1px solid rgba(239, 64, 72, .45); border-radius: 999px; padding: 0 7px; }
+.lb-bp-detail { border-left: 2px solid var(--border); margin: 2px 0 8px 10px; padding: 8px 0 4px 12px; display: flex; flex-direction: column; gap: 10px; }
+.lb-detail-sec h5 { margin: 0 0 4px; color: var(--red2); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
+.lb-slot { margin-bottom: 8px; }
+.lb-slot-name { font-weight: 700; font-size: .88rem; margin-bottom: 2px; }
+.lb-opt { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0 1px 12px; font-size: .88rem; }
+.lb-eff { display: flex; gap: 10px; align-items: baseline; padding: 1px 0; font-size: .86rem; }
+.lb-eff-stat { flex: 1; min-width: 0; }
+.lb-eff-mod { color: var(--ok); font-variant-numeric: tabular-nums; }
+.lb-mine-block { margin-bottom: 10px; }
+.lb-mine-mat { font-weight: 700; font-size: .86rem; }
+.lb-mine-row { display: flex; gap: 10px; align-items: baseline; padding: 1px 0 1px 12px; font-size: .85rem; }
+.lb-mine-where { flex: 1; min-width: 0; }
+.lb-mine-share { color: var(--red2); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 56px; text-align: right; }

@@ -12,6 +12,7 @@ export const FALLBACK_MODULES: AppModule[] = [
   { id: 'agence', label: 'L’agence', type: 'native' },
   { id: 'telemetry', label: 'Télémétrie', type: 'native' },
   { id: 'logbook', label: 'Journal de bord', type: 'native' },
+  { id: 'craft', label: 'Craft', type: 'native' },
   { id: 'reputation', label: 'Réputations', type: 'native' },
   { id: 'gametools', label: 'Traduction & Cache', type: 'native' },
 ];

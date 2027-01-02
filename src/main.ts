@@ -20,6 +20,7 @@ import { renderGameTools } from './views/gametools';
 import { renderScMiner } from './views/scminer';
 import { renderReputation } from './views/reputation';
 import { renderLogbook } from './views/logbook';
+import { renderCraft } from './views/craft';
 import { autoConnect, startTelemetryPolling } from './telemetry';
 import { startAlerts, ensureVoicePackFromSite } from './alerts';
 import { hubEnabled, hubPushActions, hubSyncLayout, startAppDataSync } from './hub';
@@ -87,6 +88,7 @@ async function show(view: ViewId, shell: { content: HTMLElement; nav: HTMLElemen
     case 'agence': renderAgence(c); break;
     case 'reputation': renderReputation(c); break;
     case 'logbook': await renderLogbook(c); break;
+    case 'craft': renderCraft(c); break;
     default: c.replaceChildren(h('p', { class: 'muted' }, 'Ce module n’est pas encore disponible dans cette version de l’application. Mets l’app à jour.'));
   }
 }

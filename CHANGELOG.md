@@ -1,5 +1,20 @@
 # CHANGELOG — ATERRE Compagnon
 
+## 2.0.8 (2027-01-02)
+
+### ⚒ Nouveau module Craft (plugin ATERRE - Craft)
+- Catalogue des **1711 blueprints** du site (API `/sc-craft/v1`), recherche par nom **ou par matériau**, filtre par catégorie en français.
+- **Fiche en fenêtre popup** comme sur le site : matériaux par pièce, **qualité de fabrication réglable** (qualité globale + par pièce, curseurs 0–1000), effets recalculés en direct, lieux de minage par matériau.
+- **File Fabricator** : bouton « ⚒ Ajouter au Fabricator », quantités, **« ✕ Supprimer » rouge**, ressources **agrégées** (une ligne par matériau, plus de doublons), badge du compteur synchronisé.
+
+### 📓 Journal de bord
+- Lecture des game.log **rapide et complète** : flux en Rust avec cache incrémental par fichier (seuls les fichiers modifiés sont relus), plus de limite de taille — les longs logchargements ne bloquent plus.
+- **Bug des sessions fusionnées corrigé** : les horodatages illisibles ne détruisent plus l'historique, toutes les sessions s'affichent de nouveau.
+- **Blueprints reçus cliquables** : un clic ouvre directement la fiche Craft du BP (Journal et onglet Blueprints).
+
+### 🔌 Divers
+- Intégration au registre des modules de l'App Bridge (logbook + craft pilotables depuis WordPress).
+
 ## 2.0.7 (2027-01-01)
 
 ### 🆕 Hub mobile « ATERRE Cockpit »
